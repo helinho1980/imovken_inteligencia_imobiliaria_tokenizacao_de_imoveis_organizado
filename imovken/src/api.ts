@@ -85,3 +85,16 @@ export const EVENT_LABEL: Record<string, string> = {
   documento_registrado: "Documento registrado (hash)", emitido: "Certificado emitido pela IMOVKEN", registrado_on_chain: "Registrado em blockchain",
   titular_alterado: "Titular alterado após novo registro", revogado: "Certificado revogado",
 }
+
+// ---- assinatura Pro (pacote 7) ----
+import { useEffect, useState } from "react";
+
+export type Subscription = { pro: boolean; plan: string; priceCents: number; status?: string | null; currentPeriodEnd?: string | null };
+
+export function priceLabel(cents: number) { return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
+
+export function useSubscription() {
+  const [data, setData] = useState<Subscription | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => { api<Subscription>("/api/subscription/status").then(setData).catch(() => setData({ pro: false, plan: "free", priceCents: 999 })).finally(() => setLoading(false)); }, []);
+  return { data, loading }; }
