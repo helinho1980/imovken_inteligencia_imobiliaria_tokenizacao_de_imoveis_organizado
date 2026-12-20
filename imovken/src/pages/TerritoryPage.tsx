@@ -92,7 +92,7 @@ function composite(zone: Zone, active: Record<string, boolean>, weights: Record<
 }
 
 function buildZones(view: View): Zone[] {
-  let step = view.zoom >= 15 ? 0.006 : view.zoom >= 14 ? 0.009 : view.zoom >= 13 ? 0.014 : view.zoom >= 12 ? 0.022 : view.zoom >= 11 ? 0.038 : view.zoom >= 10 ? 0.065 : 0.11
+  let step = view.zoom >= 15 ? 0.009 : view.zoom >= 14 ? 0.013 : view.zoom >= 13 ? 0.02 : view.zoom >= 12 ? 0.022 : view.zoom >= 11 ? 0.038 : view.zoom >= 10 ? 0.065 : 0.11
   const rows = Math.ceil((view.north - view.south) / step)
   const cols = Math.ceil((view.east - view.west) / step)
   if (rows * cols > 140) step *= Math.ceil(Math.sqrt((rows * cols) / 140))
@@ -182,7 +182,7 @@ export default function TerritoryPage() {
         color: score == null ? "#5b6b82" : heatColor(score),
         weight: selected?.id === zone.id ? 3 : 1,
         fillColor: score == null ? "#5b6b82" : heatColor(score),
-        fillOpacity: score == null ? 0.05 : 0.3,
+        fillOpacity: score == null ? 0.05 : 0.22,
       })
       const lines = activeDefs.map((c) => `<div>${c.label}: <b>${displayValue(c.key, zone.values[c.key])}</b></div>`).join("")
       rect.bindPopup(`<div style="min-width:190px"><b>${zone.name}</b><div>Índice composto: <b>${score == null ? "—" : Math.round(score) + "%"}</b></div>${lines || "<div>Ligue ao menos um critério.</div>"}<div style="margin-top:6px;color:#666">Dados de exemplo/simulação. Sem promessa de retorno.</div></div>`)
@@ -240,7 +240,7 @@ export default function TerritoryPage() {
       <div className="page-head">
         <div>
           <p className="eyebrow">INTELIGÊNCIA TERRITORIAL</p>
-          <h1>Mapa de tendências imobiliárias</h1>
+          <h2>Mapa de tendências imobiliárias</h2>
           <p className="muted">O mapa já vem aberto e navegável: arraste e dê zoom para qualquer lugar e veja os cruzamentos dos critérios ligados na área visível.</p>
         </div>
         <div className="head-actions">
@@ -269,7 +269,7 @@ export default function TerritoryPage() {
             <p className="muted small">{zones.length} zonas simuladas na tela · arraste/zoom para explorar outro lugar</p>
           </div>
 
-          <div className="map-gauge">
+          <div style={{ position: "static", border: "1px solid rgba(0,229,199,.35)", borderRadius: 16, padding: 16, margin: "12px 0", background: "rgba(0,229,199,.06)" }}>
             <span className="gauge-label">{activeDefs.length ? activeDefs.map((c) => c.label).join(" + ") : "Nenhum critério"} (média da área visível)</span>
             <strong>{average == null ? "—" : `${Math.round(average)}%`}</strong>
             <div className="gauge-track"><i style={{ width: `${average ?? 0}%` }} /></div>
@@ -283,7 +283,7 @@ export default function TerritoryPage() {
                 <button key={c.key} type="button" aria-pressed={!!active[c.key]} className={active[c.key] ? "layer-row on" : "layer-row"} onClick={() => toggle(c.key)}>
                   <span className={`layer-dot ${c.dot}`} />
                   <span>{c.label}<small className="muted" style={{ display: "block" }}>{c.hint}</small></span>
-                  <span className="toggle" aria-hidden="true"><i /></span>
+                  <span aria-hidden="true" style={{ marginLeft: "auto", flex: "0 0 auto", width: 52, height: 30, borderRadius: 999, padding: 3, display: "inline-flex", justifyContent: active[c.key] ? "flex-end" : "flex-start", background: active[c.key] ? "linear-gradient(90deg,#00e5c7,#1e7bff)" : "rgba(255,255,255,.18)" }}><i style={{ width: 24, height: 24, borderRadius: "50%", background: "#fff", display: "block" }} /></span>
                 </button>
               ))}
             </div>
