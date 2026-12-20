@@ -65,9 +65,9 @@ export function registerSubscription(app: FastifyInstance, { currentUser, bad }:
     const customer = row(user.id)?.stripe_customer_id;
     if (!customer || !secretKey()) return bad(reply, "Nenhuma assinatura encontrada para esta conta.", 404);
     try { const session = await stripe("billing_portal/sessions", { customer, return_url: `${appUrl()}/assinatura` }); return { url: session.url }; } catch (e) { return bad(reply, e instanceof Error ? e.message : "Nao foi possivel abrir o portal.", 502); } });
-  app.post("/api/stripe/webhook", { config: { rawBody: true } }, async (req, reply) => {
+  app.register(async (instance) => { instance.addContentTypeParser("application/json", { parseAs: "buffer" }, (_req, body, done) => done(null, body)); instance.post("/api/stripe/webhook", async (req, reply) => {
     if (!webhookSecret()) return bad(reply, "Webhook nao configurado.", 503);
-    const raw = (req as any).rawBody as Buffer | undefined;
+    const raw = Buffer.isBuffer(req.body) ? req.body : undefined;
     const signature = String(req.headers["stripe-signature"] || "");
     if (!raw || !verifySignature(raw, signature)) return bad(reply, "Assinatura do webhook invalida.", 400);
     const event = JSON.parse(raw.toString("utf8"));
@@ -76,4 +76,4 @@ export function registerSubscription(app: FastifyInstance, { currentUser, bad }:
       const userId = Number(obj.client_reference_id || obj.metadata?.user_id || 0);
       if (userId) save(userId, { plan: "pro", status: "active", stripe_customer_id: typeof obj.customer === "string" ? obj.customer : null, stripe_subscription_id: typeof obj.subscription === "string" ? obj.subscription : null }); }
     if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) applySubscription(obj);
-    return { received: true }; }); }
+    return { received: true }; }); }); }
