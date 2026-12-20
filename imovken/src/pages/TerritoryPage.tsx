@@ -92,7 +92,7 @@ function composite(zone: Zone, active: Record<string, boolean>, weights: Record<
 }
 
 function buildZones(view: View): Zone[] {
-  let step = view.zoom >= 15 ? 0.009 : view.zoom >= 14 ? 0.013 : view.zoom >= 13 ? 0.02 : view.zoom >= 12 ? 0.022 : view.zoom >= 11 ? 0.038 : view.zoom >= 10 ? 0.065 : 0.11
+  let step = view.zoom >= 15 ? 0.012 : view.zoom >= 14 ? 0.02 : view.zoom >= 13 ? 0.03 : view.zoom >= 12 ? 0.022 : view.zoom >= 11 ? 0.038 : view.zoom >= 10 ? 0.065 : 0.11
   const rows = Math.ceil((view.north - view.south) / step)
   const cols = Math.ceil((view.east - view.west) / step)
   if (rows * cols > 140) step *= Math.ceil(Math.sqrt((rows * cols) / 140))
@@ -180,16 +180,16 @@ export default function TerritoryPage() {
     for (const { zone, score } of scored) {
       const rect = L.rectangle(zone.bounds, {
         color: score == null ? "#5b6b82" : heatColor(score),
-        weight: selected?.id === zone.id ? 3 : 1,
+        weight: 1,
         fillColor: score == null ? "#5b6b82" : heatColor(score),
-        fillOpacity: score == null ? 0.05 : 0.22,
+        fillOpacity: score == null ? 0.05 : 0.18,
       })
       const lines = activeDefs.map((c) => `<div>${c.label}: <b>${displayValue(c.key, zone.values[c.key])}</b></div>`).join("")
       rect.bindPopup(`<div style="min-width:190px"><b>${zone.name}</b><div>Índice composto: <b>${score == null ? "—" : Math.round(score) + "%"}</b></div>${lines || "<div>Ligue ao menos um critério.</div>"}<div style="margin-top:6px;color:#666">Dados de exemplo/simulação. Sem promessa de retorno.</div></div>`)
       rect.on("click", () => setSelected(zone))
       rect.addTo(group)
     }
-  }, [scored, selected])
+  }, [scored])
 
   function toggle(key: string) { setActive((a) => ({ ...a, [key]: !a[key] })) }
 
@@ -231,7 +231,7 @@ export default function TerritoryPage() {
   const chip = (on: boolean): React.CSSProperties => ({
     padding: "10px 14px", borderRadius: 999, cursor: "pointer", fontWeight: 700,
     border: `1px solid ${on ? "#00e5c7" : "rgba(255,255,255,.22)"}`,
-    background: on ? "linear-gradient(90deg,#00e5c7,#1e7bff)" : "rgba(255,255,255,.06)",
+    background: on ? "linear-gradient(90deg,#00e5c7,#1e7bff)" : "rgba(4,18,31,.88)",
     color: on ? "#04121f" : "#dbe7f5",
   })
 
