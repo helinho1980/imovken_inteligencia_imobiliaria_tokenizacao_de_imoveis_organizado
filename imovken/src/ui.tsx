@@ -190,8 +190,7 @@ export function Header({ app = false }: { app?: boolean }) {
           </button>
           <button onClick={() => navigate("/tokenizacao")}>Tokenização</button>
           <button onClick={() => navigate("/imoveis")}>Imóveis</button>
-          <button onClick={() => navigate("/token")}>VKEN</button><button onClick={() => navigate("/assinatura")}>Preços</button><a className="nav-instagram" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram</a>
-          {!user && <Button onClick={() => navigate("/cadastro")}>Criar conta grátis</Button>}<Button onClick={() => navigate("/territorio")}>
+          <button onClick={() => navigate("/token")}>VKEN</button><button onClick={() => navigate("/assinatura")}>Preços</button><a className="nav-instagram" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram</a><button onClick={() => navigate("/territorio")}>
             Mercado
           </button>
           <button
