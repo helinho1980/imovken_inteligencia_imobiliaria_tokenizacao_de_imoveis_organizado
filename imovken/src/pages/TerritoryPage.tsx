@@ -182,7 +182,7 @@ export default function TerritoryPage() {
         color: score == null ? "#5b6b82" : heatColor(score),
         weight: selected?.id === zone.id ? 3 : 1,
         fillColor: score == null ? "#5b6b82" : heatColor(score),
-        fillOpacity: score == null ? 0.05 : 0.42,
+        fillOpacity: score == null ? 0.05 : 0.3,
       })
       const lines = activeDefs.map((c) => `<div>${c.label}: <b>${displayValue(c.key, zone.values[c.key])}</b></div>`).join("")
       rect.bindPopup(`<div style="min-width:190px"><b>${zone.name}</b><div>Índice composto: <b>${score == null ? "—" : Math.round(score) + "%"}</b></div>${lines || "<div>Ligue ao menos um critério.</div>"}<div style="margin-top:6px;color:#666">Dados de exemplo/simulação. Sem promessa de retorno.</div></div>`)
@@ -236,7 +236,7 @@ export default function TerritoryPage() {
   })
 
   return (
-    <AppShell wide>
+    <AppShell title="Inteligência territorial" subtitle="Mapa já aberto e navegável — combine critérios e explore qualquer lugar.">
       <div className="page-head">
         <div>
           <p className="eyebrow">INTELIGÊNCIA TERRITORIAL</p>
@@ -261,8 +261,8 @@ export default function TerritoryPage() {
       </form>
       {searchMsg && <p className="muted" role="status">{searchMsg}</p>}
 
-      <div className="territory-app">
-        <aside className="territory-side">
+      <div className="territory-app" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <aside className="territory-side" style={{ order: 2, position: "static", width: "auto", maxHeight: "none", overflow: "visible" }}>
           <div className="side-block">
             <p className="side-label">ÁREA VISÍVEL</p>
             <p style={{ fontWeight: 700, margin: "4px 0" }}>{place}</p>
@@ -319,7 +319,7 @@ export default function TerritoryPage() {
           </div>
         </aside>
 
-        <section className="territory-canvas">
+        <section className="territory-canvas" style={{ order: 1, position: "static" }}>
           <div style={{ position: "relative" }}>
             <div ref={mapEl} className="territory-map" role="application" aria-label="Mapa navegável de tendências imobiliárias (simulação)"
               style={{ height: "min(68vh, 620px)", minHeight: 440, borderRadius: 16, overflow: "hidden", zIndex: 0 }} />
