@@ -1,384 +1,421 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
-import { api, money } from "../api"
 import { AppShell, Button, Icon, navigate } from "../ui"
 
-type Layers = Record<string, number>
-type LayerDef = { key: string; label: string; dot: string }
-type Region = {
-  id: string; city: string; state: string; name: string; lat: number; lng: number; radiusM: number
-  layers: Layers; priceM2: number | null; change12m: number | null; daysOnMarket: number | null
-  deals12m: number | null; listingsActive: number | null; temperature: number; temperatureLabel: string; source: string
-}
-type City = { city: string; state: string; lat: number; lng: number; regions: number }
-type Detail = {
-  region: Region; insights: string[]
-  relatedAssets: { id: string; name: string; location: string; type: string; valueBrl: number; score: number }[]
-}
-type Report = {
-  title: string; generatedAt: string; region: Region; rank: { position: number; of: number }
-  cityAverage: { priceM2: number; temperature: number }; insights: string[]; methodology: string; disclaimer: string
-}
-type RealData = {
-  indicators: { indicator: string; label: string; value: number; unit: string; refPeriod: string; source: string; sourceUrl: string }[]
-  sources: { source: string; deals: number; from: string; to: string }[]
-  neighborhoods: { name: string; medianPriceM2: number; deals12m: number; change12m: number | null }[]
-  note: string
-}
-type Sources = { active: { id: string; label: string; note: string }[]; planned: { id: string; label: string; note: string }[] }
+// Mapa de inteligência / território — simulação navegável.
+// O mapa já abre funcionando (exemplo inicial: Bauru/SP). Ao arrastar ou dar
+// zoom, as zonas simuladas e os cruzamentos acompanham a área visível.
+// Um ou mais critérios podem ficar ligados ao mesmo tempo: o índice composto
+// é a média ponderada normalizada dos critérios ativos (oferta invertida).
+// Tiles gratuitos, sem chave de API: OpenStreetMap (ruas) e Esri World
+// Imagery (satélite). Todos os valores são dados de exemplo/simulação até a
+// integração de dados reais — sem promessa de retorno.
 
-const DEFAULT_DEFS: LayerDef[] = [
-  { key: "temperature", label: "Temperatura", dot: "hot" }, { key: "valorizacao", label: "Valorização", dot: "green" },
-  { key: "liquidez", label: "Liquidez", dot: "blue" }, { key: "oferta", label: "Oferta", dot: "violet" },
-  { key: "demanda", label: "Demanda", dot: "orange" }, { key: "desenvolvimento", label: "Desenvolvimento", dot: "white" },
-  { key: "potencial", label: "Potencial", dot: "gradient" },
+type Criterion = { key: string; label: string; dot: string; hint: string }
+type Zone = {
+  id: string; name: string; lat: number; lng: number
+  bounds: [[number, number], [number, number]]
+  values: Record<string, number>
+}
+type View = { south: number; west: number; north: number; east: number; zoom: number; clat: number; clng: number }
+
+const CRITERIA: Criterion[] = [
+  { key: "temperature", label: "Temperatura", dot: "hot", hint: "aquecimento do mercado" },
+  { key: "valorizacao", label: "Valorização", dot: "green", hint: "variação simulada ao ano" },
+  { key: "liquidez", label: "Liquidez", dot: "blue", hint: "facilidade de vender" },
+  { key: "oferta", label: "Oferta", dot: "violet", hint: "anúncios ativos (inverte no índice)" },
+  { key: "demanda", label: "Demanda", dot: "orange", hint: "buscas e interesse" },
+  { key: "desenvolvimento", label: "Desenvolvimento", dot: "white", hint: "obras e infraestrutura" },
+  { key: "potencial", label: "Potencial", dot: "gradient", hint: "potencial geral da zona" },
 ]
 
-// azul-violeta (frio) → laranja flúor (quente) — usado na camada "Temperatura"
-function heat(v: number) {
-  const t = Math.max(0, Math.min(1, (v - 15) / 75))
-  const stops = [
-    [34, 211, 238], [91, 140, 255], [155, 138, 251], [255, 138, 40], [255, 106, 0],
-  ]
-  const f = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(f)), k = f - i
-  const c = stops[i].map((a, j) => Math.round(a + (stops[i + 1][j] - a) * k))
-  return `rgb(${c[0]},${c[1]},${c[2]})`
+const SCENARIOS: Record<string, { label: string; weights: Record<string, number> }> = {
+  conservador: { label: "Conservador", weights: { temperature: 0.6, valorizacao: 0.6, liquidez: 1.6, oferta: 1.2, demanda: 1.0, desenvolvimento: 0.8, potencial: 0.8 } },
+  equilibrado: { label: "Equilibrado", weights: { temperature: 1, valorizacao: 1, liquidez: 1, oferta: 1, demanda: 1, desenvolvimento: 1, potencial: 1 } },
+  agressivo: { label: "Agressivo", weights: { temperature: 1.5, valorizacao: 1.7, liquidez: 0.6, oferta: 0.7, demanda: 1.3, desenvolvimento: 1.4, potencial: 1.6 } },
 }
-// cada camada acende na sua cor (mesma legenda do post "Leia o território")
-const LAYER_RGB: Record<string, string> = {
-  valorizacao: "54,211,153", liquidez: "91,140,255", oferta: "34,211,238",
-  demanda: "255,106,0", desenvolvimento: "255,154,46", potencial: "155,138,251",
+
+const BASEMAPS = {
+  ruas: {
+    label: "Mapa",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  },
+  satelite: {
+    label: "Satélite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+  },
+} as const
+type BasemapKey = keyof typeof BASEMAPS
+
+const START: [number, number] = [-22.3246, -49.0871] // Bauru/SP (exemplo inicial)
+
+function clamp(v: number, min = 0, max = 100) { return Math.max(min, Math.min(max, v)) }
+
+function hash01(text: string) {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+  return ((h >>> 0) % 10000) / 10000
 }
-const LAYER_DOT: Record<string, string> = {
-  temperature: "hot", valorizacao: "green", liquidez: "blue", oferta: "cyan",
-  demanda: "orange", desenvolvimento: "orange", potencial: "violet",
+
+function heatColor(score: number) {
+  if (score >= 85) return "#ff3d2e"
+  if (score >= 72) return "#ff7a1a"
+  if (score >= 58) return "#ffc400"
+  if (score >= 44) return "#00d68f"
+  if (score >= 30) return "#00b8d9"
+  return "#2962ff"
 }
-const tone = (v: number, layer: string) => (layer === "temperature" || !LAYER_RGB[layer] ? heat(v) : `rgb(${LAYER_RGB[layer]})`)
-const value = (r: Region, layer: string) => (layer === "temperature" ? r.temperature : (r.layers[layer] ?? 0))
-const brl = (v: number | null) => (v == null ? "—" : `R$ ${Math.round(v).toLocaleString("pt-BR")}`)
+
+function displayValue(key: string, v: number) {
+  switch (key) {
+    case "valorizacao": return `${((v - 45) / 6).toFixed(1).replace(".", ",")}% ao ano (sim.)`
+    case "liquidez": return `${Math.round(185 - v * 1.55)} dias estimados p/ vender (sim.)`
+    case "oferta": return `${Math.round(18 + v * 2.3)} anúncios ativos (sim.)`
+    case "demanda": return `${Math.round(v * 9.5)} buscas/mês (sim.)`
+    default: return `${Math.round(v)} / 100 (sim.)`
+  }
+}
+
+function composite(zone: Zone, active: Record<string, boolean>, weights: Record<string, number>) {
+  let sum = 0, wsum = 0
+  for (const c of CRITERIA) {
+    if (!active[c.key]) continue
+    const raw = zone.values[c.key] ?? 0
+    const normalized = c.key === "oferta" ? 100 - raw : raw
+    const w = weights[c.key] ?? 1
+    sum += normalized * w; wsum += w
+  }
+  return wsum ? sum / wsum : null
+}
+
+function buildZones(view: View): Zone[] {
+  let step = view.zoom >= 15 ? 0.006 : view.zoom >= 14 ? 0.009 : view.zoom >= 13 ? 0.014 : view.zoom >= 12 ? 0.022 : view.zoom >= 11 ? 0.038 : view.zoom >= 10 ? 0.065 : 0.11
+  const rows = Math.ceil((view.north - view.south) / step)
+  const cols = Math.ceil((view.east - view.west) / step)
+  if (rows * cols > 140) step *= Math.ceil(Math.sqrt((rows * cols) / 140))
+  const zones: Zone[] = []
+  const lat0 = Math.floor(view.south / step) * step
+  const lng0 = Math.floor(view.west / step) * step
+  let n = 0
+  for (let lat = lat0; lat < view.north && zones.length < 160; lat += step) {
+    for (let lng = lng0; lng < view.east && zones.length < 160; lng += step) {
+      const clat = lat + step / 2, clng = lng + step / 2
+      const cellKey = `${Math.round(lat / step)}:${Math.round(lng / step)}:${step}`
+      const base = 52 + 20 * Math.sin(clat * 41.7) * Math.cos(clng * 33.3) + 12 * Math.sin((clat + clng) * 57.1)
+      const values: Record<string, number> = {}
+      CRITERIA.forEach((c, i) => {
+        const own = 50 + 24 * Math.sin(clat * (29 + i * 7) + i * 1.7) * Math.cos(clng * (23 + i * 5) - i)
+        const jitter = (hash01(`${cellKey}:${c.key}`) - 0.5) * 30
+        values[c.key] = Math.round(clamp(base * 0.5 + own * 0.5 + jitter, 10, 97))
+      })
+      const dy = clat - view.clat, dx = clng - view.clng
+      const dir = Math.abs(dy) < step && Math.abs(dx) < step ? "Centro"
+        : Math.abs(dy) >= Math.abs(dx) ? (dy > 0 ? "Norte" : "Sul")
+        : (dx > 0 ? "Leste" : "Oeste")
+      n += 1
+      zones.push({
+        id: cellKey, name: `Zona ${dir} ${n} (simulação)`, lat: clat, lng: clng,
+        bounds: [[lat, lng], [lat + step, lng + step]], values,
+      })
+    }
+  }
+  return zones
+}
 
 export default function TerritoryPage() {
-  const [cities, setCities] = useState<City[]>([])
-  const [city, setCity] = useState("Bauru")
-  const [regions, setRegions] = useState<Region[]>([])
-  const [summary, setSummary] = useState<{ avgPriceM2: number; avgTemperature: number } | null>(null)
-  const [isDemo, setIsDemo] = useState(true)
-  const [mode, setMode] = useState<"demo" | "real">("demo")
-  const [layerDefs, setLayerDefs] = useState<LayerDef[]>(DEFAULT_DEFS)
-  const [unmapped, setUnmapped] = useState(0)
-  const [layer, setLayer] = useState<string>("temperature")
-  const [selected, setSelected] = useState<string | null>(null)
-  const [detail, setDetail] = useState<Detail | null>(null)
-  const [report, setReport] = useState<Report | null>(null)
-  const [sources, setSources] = useState<Sources | null>(null)
-  const [real, setReal] = useState<RealData | null>(null)
-  const [error, setError] = useState("")
-  const [busy, setBusy] = useState(false)
+  const mapEl = useRef<HTMLDivElement | null>(null)
+  const mapRef = useRef<L.Map | null>(null)
+  const tileRef = useRef<L.TileLayer | null>(null)
+  const zoneLayerRef = useRef<L.LayerGroup | null>(null)
+  const [active, setActive] = useState<Record<string, boolean>>({ temperature: true, demanda: true, potencial: true })
+  const [scenario, setScenario] = useState("equilibrado")
+  const [basemap, setBasemap] = useState<BasemapKey>("ruas")
+  const [view, setView] = useState<View | null>(null)
+  const [place, setPlace] = useState("Bauru/SP (exemplo inicial)")
+  const [query, setQuery] = useState("")
+  const [searchMsg, setSearchMsg] = useState("")
+  const [selected, setSelected] = useState<Zone | null>(null)
 
-  const mapEl = useRef<HTMLDivElement>(null)
-  const map = useRef<L.Map | null>(null)
-  const group = useRef<L.LayerGroup | null>(null)
+  const weights = SCENARIOS[scenario].weights
+  const activeDefs = CRITERIA.filter((c) => active[c.key])
+  const zones = useMemo(() => (view ? buildZones(view) : []), [view])
+  const scored = useMemo(() => zones.map((z) => ({ zone: z, score: composite(z, active, weights) })), [zones, active, scenario])
+  const average = useMemo(() => {
+    const vals = scored.map((s) => s.score).filter((v): v is number => v != null)
+    return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
+  }, [scored])
+  const top5 = useMemo(() => scored.filter((s) => s.score != null).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 5), [scored])
 
   useEffect(() => {
-    api<{ cities: City[] }>("/api/territory/cities").then((d) => setCities(d.cities)).catch((e) => setError(e.message))
-    api<Sources>("/api/territory/sources").then(setSources).catch(() => {})
+    if (!mapEl.current || mapRef.current) return
+    const map = L.map(mapEl.current, { scrollWheelZoom: true }).setView(START, 13)
+    mapRef.current = map
+    tileRef.current = L.tileLayer(BASEMAPS.ruas.url, { attribution: BASEMAPS.ruas.attribution, maxZoom: 19 }).addTo(map)
+    zoneLayerRef.current = L.layerGroup().addTo(map)
+    const sync = () => {
+      const b = map.getBounds(), c = map.getCenter()
+      setView({ south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast(), zoom: map.getZoom(), clat: c.lat, clng: c.lng })
+    }
+    map.on("moveend zoomend", sync)
+    const t = setTimeout(() => { map.invalidateSize(); sync() }, 250)
+    sync()
+    return () => { clearTimeout(t); map.remove(); mapRef.current = null }
   }, [])
 
   useEffect(() => {
-    setSelected(null); setDetail(null)
-    api<{ items: Region[]; summary: any; isDemo: boolean; mode: "demo" | "real"; layerDefs: LayerDef[]; unmapped: number }>(`/api/territory/regions?city=${encodeURIComponent(city)}`)
-      .then((d) => { setRegions(d.items); setSummary(d.summary); setIsDemo(d.isDemo); setMode(d.mode); setLayerDefs(d.layerDefs); setUnmapped(d.unmapped); setLayer("temperature"); setError("") })
-      .catch((e) => setError(e.message))
-  }, [city])
+    const map = mapRef.current
+    if (!map) return
+    if (tileRef.current) tileRef.current.remove()
+    tileRef.current = L.tileLayer(BASEMAPS[basemap].url, { attribution: BASEMAPS[basemap].attribution, maxZoom: 19 }).addTo(map)
+    tileRef.current.bringToBack()
+  }, [basemap])
 
   useEffect(() => {
-    setReal(null)
-    api<RealData>(`/api/data/city?city=${encodeURIComponent(city)}`).then(setReal).catch(() => {})
-  }, [city])
-
-  useEffect(() => {
-    if (!selected) return setDetail(null)
-    api<Detail>(`/api/territory/regions/${selected}`).then(setDetail).catch((e) => setError(e.message))
-  }, [selected])
-
-  // mapa (criado uma vez)
-  useEffect(() => {
-    if (!mapEl.current || map.current) return
-    const m = L.map(mapEl.current, { zoomControl: true, attributionControl: true }).setView([-22.3147, -49.0587], 12)
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: "© OpenStreetMap contributors © CARTO", subdomains: "abcd", maxZoom: 18,
-    }).addTo(m)
-    group.current = L.layerGroup().addTo(m)
-    map.current = m
-    return () => { m.remove(); map.current = null }
-  }, [])
-
-  // recentraliza ao trocar de cidade
-  useEffect(() => {
-    const c = cities.find((x) => x.city === city)
-    if (c && map.current) map.current.setView([c.lat, c.lng], 12)
-  }, [city, cities])
-
-  // desenha as regiões conforme a camada ativa
-  useEffect(() => {
-    const g = group.current
-    if (!g) return
-    g.clearLayers()
-    regions.forEach((r) => {
-      const v = value(r, layer)
-      const sel = r.id === selected
-      const col = tone(v, layer)
-      // halo de brilho (mancha de calor) nas regiões mais fortes
-      if (v >= 55) {
-        const halo = L.circle([r.lat, r.lng], {
-          radius: r.radiusM * (1.5 + v / 120), stroke: false, fillColor: col, fillOpacity: 0.16 + (v / 100) * 0.14,
-          interactive: false, className: v >= 75 ? "neon-halo neon-pulse" : "neon-halo",
-        }).addTo(g)
-        void halo
-      }
-      const c = L.circle([r.lat, r.lng], {
-        radius: r.radiusM, color: sel ? "#ffffff" : col, weight: sel ? 2.5 : 1.4,
-        fillColor: col, fillOpacity: 0.22 + (v / 100) * 0.5, className: "neon-zone",
+    const group = zoneLayerRef.current
+    if (!group) return
+    group.clearLayers()
+    for (const { zone, score } of scored) {
+      const rect = L.rectangle(zone.bounds, {
+        color: score == null ? "#5b6b82" : heatColor(score),
+        weight: selected?.id === zone.id ? 3 : 1,
+        fillColor: score == null ? "#5b6b82" : heatColor(score),
+        fillOpacity: score == null ? 0.05 : 0.42,
       })
-        .on("click", () => setSelected(r.id))
-        .bindTooltip(`${r.name} · ${v.toFixed(0)}`, { direction: "top" })
-        .addTo(g)
-      const el = (c as any)._path as SVGElement | undefined
-      if (el) el.style.color = col
-    })
-  }, [regions, layer, selected])
+      const lines = activeDefs.map((c) => `<div>${c.label}: <b>${displayValue(c.key, zone.values[c.key])}</b></div>`).join("")
+      rect.bindPopup(`<div style="min-width:190px"><b>${zone.name}</b><div>Índice composto: <b>${score == null ? "—" : Math.round(score) + "%"}</b></div>${lines || "<div>Ligue ao menos um critério.</div>"}<div style="margin-top:6px;color:#666">Dados de exemplo/simulação. Sem promessa de retorno.</div></div>`)
+      rect.on("click", () => setSelected(zone))
+      rect.addTo(group)
+    }
+  }, [scored, selected])
 
-  const layerAvg = useMemo(() => (regions.length ? Math.round(regions.reduce((a, r) => a + value(r, layer), 0) / regions.length) : 0), [regions, layer])
-  const layerLabel = layerDefs.find((l) => l.key === layer)?.label ?? "Temperatura"
-  const ranking = useMemo(() => [...regions].sort((a, b) => value(b, layer) - value(a, layer)).slice(0, 5), [regions, layer])
+  function toggle(key: string) { setActive((a) => ({ ...a, [key]: !a[key] })) }
 
-  async function openReport() {
-    if (!selected) return
-    setBusy(true)
-    try { setReport(await api<Report>(`/api/territory/regions/${selected}/report`)) }
-    catch (e: any) { setError(e.message) }
-    finally { setBusy(false) }
+  function goTo(lat: number, lng: number, label: string, zoom = 13) {
+    setPlace(label); setSelected(null)
+    mapRef.current?.flyTo([lat, lng], zoom)
   }
 
+  async function searchPlace(e: React.FormEvent) {
+    e.preventDefault()
+    const q = query.trim()
+    if (!q) return
+    const coord = q.match(/^(-?\d+[.,]\d+)\s*[,; ]\s*(-?\d+[.,]\d+)$/)
+    if (coord) {
+      goTo(parseFloat(coord[1].replace(",", ".")), parseFloat(coord[2].replace(",", ".")), `Coordenadas ${q}`)
+      setSearchMsg(""); return
+    }
+    setSearchMsg("Buscando lugar…")
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`)
+      const data = await r.json()
+      if (!Array.isArray(data) || !data.length) { setSearchMsg("Não achei esse lugar. Tente cidade + UF, ex.: Campinas/SP."); return }
+      goTo(parseFloat(data[0].lat), parseFloat(data[0].lon), String(data[0].display_name).split(",").slice(0, 2).join(","))
+      setSearchMsg("")
+    } catch { setSearchMsg("Busca indisponível agora — você pode navegar arrastando o mapa.") }
+  }
+
+  function myLocation() {
+    if (!navigator.geolocation) { setSearchMsg("Localização não suportada neste aparelho."); return }
+    setSearchMsg("Obtendo sua localização…")
+    navigator.geolocation.getCurrentPosition(
+      (p) => { goTo(p.coords.latitude, p.coords.longitude, "Sua localização", 14); setSearchMsg("") },
+      () => setSearchMsg("Sem permissão de localização — o mapa continua funcionando; arraste ou busque um lugar."),
+      { timeout: 8000 },
+    )
+  }
+
+  const selScore = selected ? composite(selected, active, weights) : null
+  const chip = (on: boolean): React.CSSProperties => ({
+    padding: "10px 14px", borderRadius: 999, cursor: "pointer", fontWeight: 700,
+    border: `1px solid ${on ? "#00e5c7" : "rgba(255,255,255,.22)"}`,
+    background: on ? "linear-gradient(90deg,#00e5c7,#1e7bff)" : "rgba(255,255,255,.06)",
+    color: on ? "#04121f" : "#dbe7f5",
+  })
+
   return (
-    <AppShell
-      title={<>Leia o <span className="hot">território.</span></>}
-      subtitle="TERRITORIAL INTELLIGENCE"
-      action={
-        <div className="page-actions">
-          <select className="city-select" value={city} onChange={(e) => setCity(e.target.value)} aria-label="Cidade">
-            {(cities.length ? cities : [{ city: "Bauru", state: "SP" } as City]).map((c) => (
-              <option key={c.city} value={c.city}>{c.city}/{c.state}</option>
-            ))}
-          </select>
+    <AppShell wide>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">INTELIGÊNCIA TERRITORIAL</p>
+          <h1>Mapa de tendências imobiliárias</h1>
+          <p className="muted">O mapa já vem aberto e navegável: arraste e dê zoom para qualquer lugar e veja os cruzamentos dos critérios ligados na área visível.</p>
         </div>
-      }
-    >
-      {mode === "real" && (
-        <div className="real-banner" role="status">
-          <strong>Mapa com dados reais.</strong> Cada círculo é um bairro com transações reais (valor declarado ÷ área, últimos 12 meses). As cores são posições relativas entre os bairros da cidade.
-          {unmapped > 0 && ` ${unmapped} bairro(s) ainda sem coordenada não aparecem no mapa.`}
+        <div className="head-actions">
+          <Button variant="ghost" onClick={() => navigate("/ativos")}>Ver ativos</Button>
+          <Button onClick={() => navigate("/tokenizacao")}>Tokenizar ativo <Icon name="arrow" /></Button>
         </div>
-      )}
-      {isDemo && (
-        <div className="demo-banner" role="status">
-          <strong>Mapa de calor em demonstração.</strong> Os valores do mapa são ilustrativos enquanto as fontes reais (cartórios,
-          prefeituras e parceiros) não estão conectadas. Não use para decisões de compra, venda ou investimento.
-        </div>
-      )}
-      {error && <div className="form-error">{error}</div>}
+      </div>
+
+      <div className="demo-banner" role="note">
+        <Icon name="info" /> <span><b>Simulação com dados de exemplo</b> para análise de cenários, até a integração de dados reais. Não é recomendação de investimento e não promete retorno.</span>
+      </div>
+
+      <form onSubmit={searchPlace} style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "14px 0" }}>
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="(Opcional) buscar cidade, bairro ou endereço — ex.: Campinas/SP"
+          aria-label="Buscar lugar" style={{ flex: "1 1 260px", minHeight: 48, borderRadius: 12, padding: "0 14px", background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.2)", color: "inherit" }} />
+        <button type="submit" style={chip(true)}>Buscar lugar</button>
+        <button type="button" onClick={myLocation} style={chip(false)}>Minha localização</button>
+      </form>
+      {searchMsg && <p className="muted" role="status">{searchMsg}</p>}
 
       <div className="territory-app">
         <aside className="territory-side">
-          <span className="layer-title"><Icon name="layers" size={16} /> CAMADA ATIVA</span>
-          <div className="layer-list">
-            {layerDefs.map((l) => (
-              <button key={l.key} className={layer === l.key ? "on" : ""} onClick={() => setLayer(l.key)}>
-                <i className={`layer-dot ${LAYER_DOT[l.key] ?? l.dot}`} />
-                {l.label}
-                <span className={layer === l.key ? "toggle on" : "toggle"} />
-              </button>
-            ))}
+          <div className="side-block">
+            <p className="side-label">ÁREA VISÍVEL</p>
+            <p style={{ fontWeight: 700, margin: "4px 0" }}>{place}</p>
+            <p className="muted small">{zones.length} zonas simuladas na tela · arraste/zoom para explorar outro lugar</p>
           </div>
-          <div className="heat-legend"><span>Frio</span><i /><span>Quente</span></div>
 
-          {summary && (
-            <div className="side-stats">
-              <div><span>TEMPERATURA MÉDIA</span><strong>{summary.avgTemperature}</strong></div>
-              <div><span>PREÇO MÉDIO / M²</span><strong>{brl(summary.avgPriceM2)}</strong></div>
-            </div>
-          )}
-
-          <span className="layer-title" style={{ marginTop: 22 }}>TOP 5 · {layerDefs.find((l) => l.key === layer)?.label.toUpperCase()}</span>
-          <div className="rank-list">
-            {ranking.map((r, i) => (
-              <button key={r.id} onClick={() => { setSelected(r.id); map.current?.setView([r.lat, r.lng], 13) }}>
-                <b>{i + 1}</b><span>{r.name}</span><em>{value(r, layer).toFixed(0)}</em>
-              </button>
-            ))}
-          </div>
-        </aside>
-
-        <div className="territory-canvas">
-          <div ref={mapEl} className="leaflet-host" />
-          <div className="map-legend" aria-label="Legenda das camadas">
-            {layerDefs.filter((l) => l.key !== "temperature").map((l) => (
-              <button key={l.key} className={layer === l.key ? "on" : ""} onClick={() => setLayer(l.key)}>
-                <i className={`layer-dot ${LAYER_DOT[l.key] ?? l.dot}`} />{l.label}
-              </button>
-            ))}
-          </div>
           <div className="map-gauge">
-            <span>{layer === "temperature" ? "Temperatura do mercado" : `${layerLabel} (média da cidade)`}</span>
-            <div>
-              <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-                <circle className="ring-bg" cx="22" cy="22" r="17" fill="none" strokeWidth="5" />
-                <circle className="ring-fg" cx="22" cy="22" r="17" fill="none" strokeWidth="5" strokeLinecap="round"
-                  strokeDasharray={2 * Math.PI * 17} strokeDashoffset={2 * Math.PI * 17 * (1 - layerAvg / 100)} transform="rotate(-90 22 22)" />
-              </svg>
-              <strong>{layerAvg}%</strong>
-            </div>
+            <span className="gauge-label">{activeDefs.length ? activeDefs.map((c) => c.label).join(" + ") : "Nenhum critério"} (média da área visível)</span>
+            <strong>{average == null ? "—" : `${Math.round(average)}%`}</strong>
+            <div className="gauge-track"><i style={{ width: `${average ?? 0}%` }} /></div>
+            <span className="muted small">{activeDefs.length ? `${activeDefs.length} critério(s) ligado(s) combinando no índice` : "Ligue ao menos um critério para gerar o mapa"}</span>
           </div>
-        </div>
 
-        <aside className="territory-detail">
-          {!detail ? (
-            <div className="empty-detail">
-              <Icon name="map" size={26} />
-              <p>Clique em uma região do mapa para ver os indicadores, a análise e gerar o relatório.</p>
+          <div className="side-block">
+            <p className="side-label">CRITÉRIOS LIGADOS — pode ligar um ou mais</p>
+            <div className="layer-list">
+              {CRITERIA.map((c) => (
+                <button key={c.key} type="button" aria-pressed={!!active[c.key]} className={active[c.key] ? "layer-row on" : "layer-row"} onClick={() => toggle(c.key)}>
+                  <span className={`layer-dot ${c.dot}`} />
+                  <span>{c.label}<small className="muted" style={{ display: "block" }}>{c.hint}</small></span>
+                  <span className="toggle" aria-hidden="true"><i /></span>
+                </button>
+              ))}
             </div>
-          ) : (
-            <>
-              <span className="layer-title">REGIÃO</span>
-              <h3>{detail.region.name}, {detail.region.city}</h3>
-              <div className="temp-badge">
-                <strong>{detail.region.temperature}</strong>
-                <span>{detail.region.temperatureLabel}</span>
-              </div>
-              <div className="metric-bars">
-                {layerDefs.slice(1).map((l) => (
-                  <div key={l.key}>
-                    <label>{l.label}<b>{detail.region.layers[l.key].toFixed(0)}</b></label>
-                    <div className="bar"><i style={{ width: `${detail.region.layers[l.key]}%`, background: heat(detail.region.layers[l.key]) }} /></div>
-                  </div>
+            {!activeDefs.length && <p className="muted" role="status">Nenhum critério ligado. Ligue ao menos um para ver o mapa de calor, a média e o TOP 5.</p>}
+          </div>
+
+          <div className="side-block">
+            <p className="side-label">CENÁRIO DA SIMULAÇÃO (pesos)</p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {Object.entries(SCENARIOS).map(([key, s]) => (
+                <button key={key} type="button" aria-pressed={scenario === key} style={chip(scenario === key)} onClick={() => setScenario(key)}>{s.label}</button>
+              ))}
+            </div>
+            <p className="muted small">Conservador pesa liquidez/oferta; agressivo pesa valorização/potencial. O índice, as cores e o TOP 5 recalculam na hora.</p>
+          </div>
+
+          <div className="heat-legend"><span>Frio</span><div className="heat-bar" /><span>Quente</span></div>
+
+          <div className="side-block">
+            <p className="side-label">TOP 5 · ÁREA VISÍVEL{activeDefs.length ? ` · ${activeDefs.map((c) => c.label).join(" + ").toUpperCase()}` : ""}</p>
+            {top5.length ? (
+              <ol className="rank-list">
+                {top5.map(({ zone, score }, i) => (
+                  <li key={zone.id}>
+                    <button type="button" onClick={() => { setSelected(zone); mapRef.current?.flyTo([zone.lat, zone.lng], Math.max(14, view?.zoom ?? 13)) }}
+                      style={{ display: "flex", justifyContent: "space-between", width: "100%", background: "none", border: 0, color: "inherit", cursor: "pointer", padding: "8px 0", textAlign: "left" }}>
+                      <span>{i + 1}. {zone.name}</span><b>{Math.round(score ?? 0)}%</b>
+                    </button>
+                  </li>
                 ))}
-              </div>
-              {mode === "real" && <p className="real-note">Barras = posição relativa entre os bairros da cidade (0 = menor, 100 = maior).</p>}
-              <div className="kv">
-                <div><span>Preço / m²</span><b>{brl(detail.region.priceM2)}</b></div>
-                <div><span>Var. 12 meses</span><b>{detail.region.change12m == null ? "—" : `${detail.region.change12m > 0 ? "+" : ""}${detail.region.change12m}%`}</b></div>
-                <div><span>Dias no mercado</span><b>{detail.region.daysOnMarket ?? "—"}</b></div>
-                <div><span>Negócios (12m)</span><b>{detail.region.deals12m ?? "—"}</b></div>
-              </div>
-              <ul className="insights">{detail.insights.map((t, i) => <li key={i}>{t}</li>)}</ul>
-              {detail.relatedAssets.length > 0 && (
-                <>
-                  <span className="layer-title" style={{ marginTop: 16 }}>ATIVOS NA CIDADE</span>
-                  <div className="rank-list">
-                    {detail.relatedAssets.map((a) => (
-                      <button key={a.id} onClick={() => navigate(`/asset/${a.id}`)}>
-                        <span>{a.name}</span><em>{a.score}</em>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-              <div style={{ marginTop: 18 }}>
-                <Button icon="arrow" onClick={openReport}>{busy ? "Gerando..." : "Gerar relatório"}</Button>
-              </div>
-            </>
-          )}
+              </ol>
+            ) : <p className="muted">Ligue ao menos um critério para ver o TOP 5.</p>}
+          </div>
         </aside>
-      </div>
 
-      <div className="sources-card real-card">
-        <span className="layer-title">DADOS OFICIAIS · {city.toUpperCase()}</span>
-        {real && (real.indicators.length > 0 || real.neighborhoods.length > 0) ? (
-          <>
-            <div className="sources-grid">
-              <div>
-                <strong>Indicadores</strong>
-                {real.indicators.map((i) => (
-                  <p key={i.indicator}><b>{i.label}:</b> {i.value.toLocaleString("pt-BR")} {i.unit} ({i.refPeriod}) · <a href={i.sourceUrl} target="_blank" rel="noreferrer">{i.source}</a></p>
-                ))}
-                {real.indicators.length === 0 && <p>Sem indicadores oficiais carregados.</p>}
-              </div>
-              <div>
-                <strong>Transações (fonte)</strong>
-                {real.sources.map((s) => <p key={s.source}><b>{s.source}</b> — {s.deals.toLocaleString("pt-BR")} registros, de {s.from} a {s.to}</p>)}
-                {real.sources.length === 0 && <p>Sem transações carregadas.</p>}
-              </div>
+        <section className="territory-canvas">
+          <div style={{ position: "relative" }}>
+            <div ref={mapEl} className="territory-map" role="application" aria-label="Mapa navegável de tendências imobiliárias (simulação)"
+              style={{ height: "min(68vh, 620px)", minHeight: 440, borderRadius: 16, overflow: "hidden", zIndex: 0 }} />
+            <div style={{ position: "absolute", top: 12, right: 12, zIndex: 600, display: "flex", gap: 6 }}>
+              {(Object.keys(BASEMAPS) as BasemapKey[]).map((k) => (
+                <button key={k} type="button" aria-pressed={basemap === k} onClick={() => setBasemap(k)}
+                  style={{ ...chip(basemap === k), padding: "10px 16px", boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>{BASEMAPS[k].label}</button>
+              ))}
             </div>
-            {real.neighborhoods.length > 0 && (
-              <>
-                <strong className="real-h">Preço por m² por bairro (mediana, últimos 12 meses)</strong>
-                <div className="real-table">
-                  {real.neighborhoods.map((n) => (
-                    <div key={n.name}><span>{n.name}</span><b>{money(n.medianPriceM2)}</b><em>{n.deals12m} vendas</em><i className={n.change12m != null && n.change12m < 0 ? "down" : "up"}>{n.change12m == null ? "—" : `${n.change12m > 0 ? "+" : ""}${n.change12m}%`}</i></div>
-                  ))}
-                </div>
-                <p className="real-note">{real.note}</p>
-              </>
+            {!activeDefs.length && (
+              <div role="status" style={{ position: "absolute", left: 12, bottom: 28, zIndex: 600, background: "rgba(4,18,31,.92)", border: "1px solid #ff7a1a", borderRadius: 12, padding: "12px 14px", maxWidth: 340 }}>
+                <b>Ligue ao menos um critério</b> para gerar o mapa de calor desta área.
+              </div>
             )}
-          </>
-        ) : (
-          <p className="real-note">Ainda não há dados oficiais carregados para esta cidade. O mapa de calor acima segue como demonstração.</p>
-        )}
+          </div>
+          <p className="muted small" style={{ marginTop: 8 }}>Toque/clique numa zona para ver os valores de cada critério ligado e o índice composto. Zonas e valores são simulação/dados de exemplo gerados para a área visível.</p>
+
+          {selected && (
+            <div className="territory-detail" aria-live="polite">
+              <p className="side-label">ZONA SELECIONADA (SIMULAÇÃO)</p>
+              <h2 style={{ margin: "6px 0" }}>{selected.name} — índice composto {selScore == null ? "—" : `${Math.round(selScore)}%`}</h2>
+              {activeDefs.length ? activeDefs.map((c) => (
+                <div key={c.key} style={{ margin: "10px 0" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}><span>{c.label}</span><b>{displayValue(c.key, selected.values[c.key])}</b></div>
+                  <div className="gauge-track"><i style={{ width: `${c.key === "oferta" ? 100 - selected.values[c.key] : selected.values[c.key]}%` }} /></div>
+                </div>
+              )) : <p className="muted">Ligue ao menos um critério para analisar esta zona.</p>}
+              <p className="muted small">Cenário {SCENARIOS[scenario].label}. Dados de exemplo/simulação — sem promessa de retorno.</p>
+            </div>
+          )}
+        </section>
       </div>
 
-      {sources && (
-        <div className="sources-card">
-          <span className="layer-title">FONTES DE DADOS</span>
-          <div className="sources-grid">
-            <div>
-              <strong>Ativas</strong>
-              {sources.active.map((s) => <p key={s.id}><b>{s.label}</b> — {s.note}</p>)}
-            </div>
-            <div>
-              <strong>Em integração</strong>
-              {sources.planned.map((s) => <p key={s.id}><b>{s.label}</b> — {s.note}</p>)}
-            </div>
-          </div>
-        </div>
-      )}
+      <div className="sources-card">
+        <h2>Como ler esta simulação</h2>
+        <p className="muted">Cada zona colorida da área visível recebe valores de exemplo por critério. O índice composto é a média ponderada normalizada dos critérios ligados (oferta alta reduz a pressão, por isso entra invertida), com pesos do cenário escolhido. Média e TOP 5 são sempre da área que está na tela e mudam conforme você navega. Mapa de ruas © OpenStreetMap contributors; satélite Esri World Imagery. Até a integração de dados reais, trate tudo como simulação para análise — não como recomendação nem promessa de retorno.</p>
+      </div>
+    <FontesDados /></AppShell>
+  )
+}
 
-      {report && (
-        <div className="report-overlay" role="dialog" aria-modal="true">
-          <div className="report-sheet">
-            <div className="report-actions no-print">
-              <Button onClick={() => window.print()}>Imprimir / Salvar PDF</Button>
-              <Button variant="secondary" onClick={() => setReport(null)}>Fechar</Button>
+}// Fontes públicas oficiais: linkadas e, onde há API pública sem chave
+// (Banco Central/SGS), integradas ao vivo. Nada aqui é dado pessoal nem
+// scraping: cartórios só pelos canais oficiais públicos. O que ainda não
+// está integrado fica como roadmap visível, sem prometer dado inexistente.
+const FONTES = [
+  { nome: "IBGE Cidades", fornece: "População, Censo e indicadores por município", url: "https://cidades.ibge.gov.br/", status: "Link externo oficial", atualizado: "conforme publicação do IBGE" },
+  { nome: "IBGE SIDRA", fornece: "Tabelas do Censo e pesquisas (renda, domicílios, etc.)", url: "https://sidra.ibge.gov.br/", status: "Link externo oficial", atualizado: "conforme publicação do IBGE" },
+  { nome: "IBGE Malhas Territoriais", fornece: "Limites oficiais de municípios e setores censitários", url: "https://www.ibge.gov.br/geociencias/organizacao-do-territorio/malhas-territoriais.html", status: "Roadmap — integrar malhas", atualizado: "conforme publicação do IBGE" },
+  { nome: "Banco Central — SGS (IPCA/IGP-M)", fornece: "Séries públicas de inflação usadas como referência (IPCA 433, IGP-M 189)", url: "https://www3.bcb.gov.br/sgspub/", status: "Integrado (API pública, sem chave)", atualizado: "mensal, pelo Banco Central" },
+  { nome: "Banco Central — IVG-R", fornece: "Índice de Valores de Garantia de Imóveis Residenciais", url: "https://www.bcb.gov.br/estabilidadefinanceira/ivgr", status: "Link externo oficial", atualizado: "mensal, pelo Banco Central" },
+  { nome: "FipeZAP", fornece: "Índice de preços de imóveis anunciados", url: "https://www.fipe.org.br/pt-br/indices/fipezap/", status: "Link externo oficial", atualizado: "mensal, pela Fipe" },
+  { nome: "FGV IBRE — INCC", fornece: "Custo da construção civil", url: "https://portalibre.fgv.br/incc", status: "Link externo oficial", atualizado: "mensal, pela FGV" },
+  { nome: "ONR — Operador Nacional do Registro", fornece: "Canal oficial dos cartórios de registro de imóveis", url: "https://www.onr.org.br/", status: "Link externo oficial", atualizado: "conforme o ONR" },
+  { nome: "Registro de Imóveis do Brasil", fornece: "Informações oficiais dos registros de imóveis", url: "https://www.registrodeimoveis.org.br/", status: "Link externo oficial", atualizado: "conforme a entidade" },
+  { nome: "CNJ — Justiça Aberta", fornece: "Dados públicos do Judiciário, quando aplicável", url: "https://www.cnj.jus.br/pesquisas-judiciarias/justica-aberta/", status: "Link externo oficial", atualizado: "conforme o CNJ" },
+  { nome: "Dados Abertos (gov.br)", fornece: "Catálogo de dados abertos federais, estaduais e municipais", url: "https://dados.gov.br/", status: "Link externo oficial", atualizado: "conforme cada órgão" },
+  { nome: "Prefeituras e plano diretor/zoneamento", fornece: "Plano diretor, zoneamento e dados abertos municipais (varia por cidade)", url: "https://dados.gov.br/", status: "Roadmap — conectar por município", atualizado: "conforme cada prefeitura" },
+  { nome: "Imobiliárias e consultores parceiros", fornece: "Oferta, demanda e preços locais alimentados por parceiros", url: "", status: "Em negociação — nenhum parceiro anunciado ainda", atualizado: "—" },
+]
+
+function FontesDados() {
+  const [indices, setIndices] = useState<string>("Consultando Banco Central (SGS)…")
+  useEffect(() => {
+    let alive = true
+    async function load() {
+      try {
+        const get = async (code: number) => {
+          const r = await fetch(`https://api.bcb.gov.br/dados/serie/bcdata.sgs.${code}/dados/ultimos/1?formato=json`)
+          const d = await r.json()
+          return d?.[0] ? `${String(d[0].valor).replace(".", ",")}% em ${d[0].data}` : "indisponível"
+        }
+        const [ipca, igpm] = await Promise.all([get(433), get(189)])
+        if (alive) setIndices(`IPCA (mês): ${ipca} · IGP-M (mês): ${igpm} — fonte: Banco Central/SGS, séries públicas sem chave.`)
+      } catch { if (alive) setIndices("Índices do Banco Central indisponíveis agora; use o link oficial do SGS abaixo.") }
+    }
+    load()
+    return () => { alive = false }
+  }, [])
+  return (
+    <div className="sources-card" style={{ marginTop: 18 }}>
+      <h2>Fontes de dados e roadmap</h2>
+      <p className="muted">O mapa acima continua sendo <b>simulação com dados de exemplo</b>. Abaixo está o que já está linkado/integrado de fontes públicas oficiais e o que é roadmap — sem prometer dado que ainda não temos.</p>
+      <p role="status"><b>Índices ao vivo:</b> {indices}</p>
+      <div style={{ display: "grid", gap: 10 }}>
+        {FONTES.map((f) => (
+          <div key={f.nome} style={{ border: "1px solid rgba(255,255,255,.14)", borderRadius: 12, padding: "12px 14px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <b>{f.nome}</b><span className="muted small">{f.status}</span>
             </div>
-            <header>
-              <span className="report-brand">IMOVKEN · REAL ASSET INTELLIGENCE</span>
-              <h1>{report.title}</h1>
-              <small>Gerado em {new Date(report.generatedAt).toLocaleString("pt-BR")}</small>
-            </header>
-            {report.region.source === "demo" && <p className="report-warning">{report.disclaimer}</p>}
-            <section className="report-grid">
-              <div><span>Temperatura</span><b>{report.region.temperature}</b><small>{report.region.temperatureLabel}</small></div>
-              <div><span>Posição na cidade</span><b>{report.rank.position}º</b><small>de {report.rank.of} regiões</small></div>
-              <div><span>Preço / m²</span><b>{brl(report.region.priceM2)}</b><small>média da cidade {brl(report.cityAverage.priceM2)}</small></div>
-              <div><span>Var. 12 meses</span><b>{report.region.change12m ?? "—"}%</b><small>{report.region.daysOnMarket ?? "—"} dias no mercado</small></div>
-            </section>
-            <h2>Camadas</h2>
-            <table>
-              <tbody>
-                {layerDefs.slice(1).map((l) => (
-                  <tr key={l.key}><td>{l.label}</td><td>{report.region.layers[l.key].toFixed(0)} / 100</td></tr>
-                ))}
-              </tbody>
-            </table>
-            <h2>Leitura da região</h2>
-            <ul>{report.insights.map((t, i) => <li key={i}>{t}</li>)}</ul>
-            <h2>Metodologia</h2>
-            <p>{report.methodology}</p>
-            {report.region.source !== "demo" && <p className="report-note">{report.disclaimer}</p>}
-            <p className="report-note">Fonte dos dados: {report.region.source === "demo" ? "demonstração (ilustrativo)" : report.region.source}.</p>
+            <p className="muted" style={{ margin: "6px 0" }}>{f.fornece}</p>
+            <p className="muted small" style={{ margin: 0 }}>Atualização: {f.atualizado}{f.url ? <> · <a href={f.url} target="_blank" rel="noreferrer">link oficial</a></> : null}</p>
           </div>
-        </div>
-      )}
-    </AppShell>
+        ))}
+      </div>
+      <p className="muted" style={{ marginTop: 14 }}><b>É imobiliária ou consultor?</b> Queremos parceiros para alimentar oferta, demanda e preços locais com dados reais. Nenhum parceiro está anunciado ainda — fale com a Imovken pelos canais do site para entrar como fonte parceira.</p>
+    </div>
   )
 }
