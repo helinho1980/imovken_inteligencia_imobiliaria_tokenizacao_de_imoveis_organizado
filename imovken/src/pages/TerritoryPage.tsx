@@ -261,8 +261,8 @@ export default function TerritoryPage() {
       </form>
       {searchMsg && <p className="muted" role="status">{searchMsg}</p>}
 
-      <div className="territory-app" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <aside className="territory-side" style={{ order: 2, position: "static", width: "auto", maxHeight: "none", overflow: "visible" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <aside style={{ order: 2, position: "static", width: "auto", maxHeight: "none", overflow: "visible" }}>
           <div className="side-block">
             <p className="side-label">ÁREA VISÍVEL</p>
             <p style={{ fontWeight: 700, margin: "4px 0" }}>{place}</p>
@@ -319,7 +319,7 @@ export default function TerritoryPage() {
           </div>
         </aside>
 
-        <section className="territory-canvas" style={{ order: 1, position: "static" }}>
+        <section style={{ order: 1, position: "static" }}>
           <div style={{ position: "relative" }}>
             <div ref={mapEl} className="territory-map" role="application" aria-label="Mapa navegável de tendências imobiliárias (simulação)"
               style={{ height: "min(68vh, 620px)", minHeight: 440, borderRadius: 16, overflow: "hidden", zIndex: 0 }} />
