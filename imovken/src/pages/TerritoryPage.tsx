@@ -361,7 +361,7 @@ export default function TerritoryPage() {
   )
 }
 
-}// Fontes públicas oficiais: linkadas e, onde há API pública sem chave
+// Fontes públicas oficiais: linkadas e, onde há API pública sem chave
 // (Banco Central/SGS), integradas ao vivo. Nada aqui é dado pessoal nem
 // scraping: cartórios só pelos canais oficiais públicos. O que ainda não
 // está integrado fica como roadmap visível, sem prometer dado inexistente.
