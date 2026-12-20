@@ -12,7 +12,7 @@ import { registerData } from "./data.ts"
 import { registerMarket } from "./market.ts"
 import { registerPayments } from "./payments.ts"
 import { registerCertificates } from "./certificates.ts"
-import { mail } from "./mail.ts"
+import { mail } from "./mail.ts"; import { registerSubscription } from "./subscription.ts";
 import { LEGAL_VERSIONS, recordConsents, pendingDocs } from "./legal.ts"
 
 const isProd = process.env.NODE_ENV === "production"
@@ -188,7 +188,7 @@ registerValuation(app)
 registerData(app)
 registerMarket(app, { currentUser, bad })
 registerPayments(app, { currentUser, bad })
-registerCertificates(app, { currentUser, bad })
+registerCertificates(app, { currentUser, bad }); registerSubscription(app, { currentUser, bad });
 
 // ---------- frontend (produção) ----------
 const dist = resolve("dist")

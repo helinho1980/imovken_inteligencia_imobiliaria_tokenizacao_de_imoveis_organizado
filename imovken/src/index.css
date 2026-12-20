@@ -625,3 +625,30 @@ input:focus, select:focus, textarea:focus { border-color: var(--orange) !importa
 .tool-list .comparable-row small { color: var(--dim); font-size: 12px; margin-top: 2px; }
 .tool-list .comparable-row em { font-style: normal; color: #36d399; font-size: 13px; white-space: nowrap; }
 @media (max-width: 700px) { .tool-list .comparable-row { grid-template-columns: minmax(0, 1fr) auto; } .tool-list .comparable-row em, .tool-list .comparable-row > :last-child { display: none; } }
+
+/* Fase 1: landing que vende, preços, metodologia e FAQ */
+.hero-cta-row { flex-wrap: wrap; align-items: center; margin-top: 18px; }
+.instagram-link, .nav-instagram, .footer-instagram { color: var(--green); font-weight: 600; text-decoration: none; }
+.instagram-link:hover, .nav-instagram:hover, .footer-instagram:hover { text-decoration: underline; }
+.example-note { color: #f5b942; font-size: 13px; max-width: 560px; margin: 6px 0 0; }
+.pricing-section, .faq-section { max-width: 1180px; margin: 0 auto; padding: 72px 24px; }
+.pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-top: 28px; }
+.pricing-card { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 28px; color: var(--graphite); }
+.pricing-card.highlight { border-color: var(--green); box-shadow: 0 18px 44px rgba(54, 211, 153, .18); }
+.pricing-card h2, .pricing-card h3 { font-size: 38px; margin: 8px 0; }
+.checklist { list-style: none; padding: 0; margin: 18px 0 24px; display: grid; gap: 10px; }
+.checklist li::before { content: "✓ "; color: var(--green); font-weight: 700; }
+.methodology-card { margin-top: 20px; background: #fff8e6; border: 1px solid #f0d48a; border-radius: 18px; padding: 24px; color: var(--graphite); line-height: 1.65; }
+.faq-list { display: grid; gap: 12px; margin-top: 24px; }
+.faq-list details { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; color: var(--graphite); }
+.faq-list summary { cursor: pointer; font-weight: 700; }
+.faq-list p { line-height: 1.65; color: #454d5a; }
+.notice { border-radius: 12px; padding: 14px 16px; margin: 16px 0; background: #eef4ff; color: var(--graphite); }
+.notice.success { background: #e6f8ef; }
+.notice.error { background: #ffecec; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.row { display: flex; gap: 12px; }
+.wrap { flex-wrap: wrap; }
+@media (max-width: 720px) { .pricing-section, .faq-section { padding: 48px 16px; } .hero-cta-row { flex-direction: column; align-items: stretch; } }
+:root { --green: #159a6c; --line: #d9dee6; --graphite: #111827; --muted: #5b6472; }

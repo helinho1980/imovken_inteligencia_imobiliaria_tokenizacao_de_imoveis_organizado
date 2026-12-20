@@ -15,7 +15,7 @@ import AdminDataPage from "./pages/AdminDataPage"
 import AdminCertificatesPage from "./pages/AdminCertificatesPage"
 import CertifyPage from "./pages/CertifyPage"
 import CertificatePublicPage from "./pages/CertificatePublicPage"
-import LegalPage, { ConsentGate, legalPathToId } from "./pages/LegalPage"
+import LegalPage, { ConsentGate, legalPathToId } from "./pages/LegalPage"; import { SubscribePage } from "./pages/SubscribePage"; import { PremiumGate } from "./pages/PremiumGate"; import { FREE, PRO } from "./plan";
 
 
 
@@ -381,7 +381,7 @@ function Landing() {
                 Como funciona
               </Button>
             </div>
-            <div className="hero-meta">
+            <div className="hero-actions hero-cta-row"><Button onClick={() => navigate("/cadastro")} icon="arrow">Criar conta grátis</Button><Button variant="secondary" onClick={() => navigate("/entrar")}>Entrar</Button><Button variant="ghost" onClick={() => navigate("/assinatura")}>Preços: FREE x PRO R$ 9,99/mês</Button><a className="instagram-link" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram @imov.ken</a></div><div className="hero-meta">
               <span>DATA-DRIVEN</span>
               <span>INSTITUTIONAL GRADE</span>
               <span>BUILT FOR REAL ASSETS</span>
@@ -517,7 +517,7 @@ function Landing() {
         </div>
         <DashboardPreview />
         <div className="dashboard-caption">
-          <span>IMOVKEN INTELLIGENCE PLATFORM</span>
+          <span>IMOVKEN INTELLIGENCE PLATFORM — DADOS DE EXEMPLO</span><p className="example-note">Painel ilustrativo: valores, score e tendências são exemplos para mostrar a metodologia, não dados reais de um imóvel nem promessa de retorno.</p>
           <button onClick={() => navigate("/intelligence")}>
             Explorar dashboard <Icon name="arrow" size={15} />
           </button>
@@ -684,7 +684,7 @@ function Landing() {
         <div className="manifesto-line" />
       </section>
 
-      <section className="final-cta">
+      <section id="precos" className="pricing-section"><div className="section-head"><Eyebrow>Preços</Eyebrow><h2>Comece grátis. Pro por R$ 9,99/mês quando precisar de inteligência.</h2><p>Sem cartão para criar a conta gratuita. No Pro, pagamento seguro pelo Stripe e cancelamento quando quiser.</p></div><div className="pricing-grid"><article className="pricing-card"><p className="eyebrow">FREE</p><h3>R$ 0</h3><p className="muted">Para conhecer a plataforma e colocar seu imóvel na vitrine.</p><ul className="checklist">{FREE.map((item) => <li key={item}>{item}</li>)}</ul><div className="row wrap"><Button onClick={() => navigate("/cadastro")} icon="arrow">Criar conta grátis</Button><Button variant="secondary" onClick={() => navigate("/entrar")}>Entrar</Button></div></article><article className="pricing-card highlight"><p className="eyebrow">PRO</p><h3>R$ 9,99<span className="muted">/mês</span></h3><p className="muted">Para analisar território, cruzar camadas e comparar oportunidades com dados.</p><ul className="checklist">{PRO.map((item) => <li key={item}>{item}</li>)}</ul><Button onClick={() => navigate("/assinatura")} icon="arrow">Assinar o Pro</Button><p className="muted small">Cancele quando quiser; o acesso continua até o fim do período já pago.</p></article></div><div className="methodology-card"><h3>Metodologia e dados de exemplo</h3><p>Os números mostrados nesta página (como R$ 1.240/m², score 82 e tendências) são <strong>dados de exemplo</strong>, criados para ilustrar como a plataforma organiza sinais. Dentro da conta, os indicadores combinam dados públicos agregados, anúncios e informações cadastradas, com score e tendências calculados a partir dessas fontes. Dados podem estar incompletos, desatualizados ou divergir da realidade do imóvel: confira sempre a fonte, a data e os documentos antes de decidir.</p></div></section><section id="faq" className="faq-section"><div className="section-head"><Eyebrow>FAQ</Eyebrow><h2>Perguntas frequentes e riscos</h2></div><div className="faq-list"><details><summary>A Imovken garante retorno ou valorização?</summary><p>Não. A plataforma organiza dados e sinais para apoiar sua análise. Não é recomendação de investimento e não garante rentabilidade, liquidez ou valorização. Imóveis e ativos tokenizados podem perder valor e ter baixa liquidez.</p></details><details><summary>Quais são os principais riscos?</summary><p>Risco de mercado e de liquidez, dados incompletos ou desatualizados, divergências cadastrais e documentais, custos de transação e tributos, além de riscos jurídicos e regulatórios da tokenização. Leia os termos e, se necessário, busque assessoria jurídica e financeira independente.</p></details><details><summary>Os valores da landing são reais?</summary><p>Não: são dados de exemplo para demonstrar a metodologia. Valores reais dependem da região, da fonte e da data de coleta, e devem ser conferidos na plataforma e nos documentos do imóvel.</p></details><details><summary>Preciso de cartão para o plano FREE?</summary><p>Não. Você cria a conta grátis, usa a vitrine e o mapa com 1 camada, e só informa pagamento se decidir assinar o Pro.</p></details><details><summary>Como pago e cancelo o Pro?</summary><p>O pagamento é processado pelo Stripe, fora do site. Você pode cancelar quando quiser pelo portal da assinatura; o acesso Pro segue até o fim do período já pago, sem multa de cancelamento pela Imovken.</p></details><details><summary>Onde acompanho novidades?</summary><p>No Instagram <a href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">@imov.ken</a>, com bastidores, dados de mercado e avisos de novas fontes.</p></details></div></section><section className="final-cta">
         <div className="cta-grid" />
         <Eyebrow dark>THE NEXT LAYER OF REAL ESTATE</Eyebrow>
         <h2>
@@ -1183,7 +1183,7 @@ function AppRoutes() {
     window.addEventListener("popstate", update)
     return () => window.removeEventListener("popstate", update)
   }, [])
-  if (path === "/intelligence") return <IntelligencePage />
+  if (path === "/intelligence") return <PremiumGate title="Inteligência"><IntelligencePage /></PremiumGate>
   if (path === "/assets") return <AssetsPage />
   if (path === "/territorio") return <TerritoryPage />
   if (path === "/tokenizacao") return <TokenizationPage />
@@ -1198,7 +1198,7 @@ function AppRoutes() {
   if (path.startsWith("/imovel/")) return <ListingDetailPage id={path.split("/").pop() || ""} />
   if (path.startsWith("/contrato/")) return <ContractPage id={path.split("/").pop() || ""} />
   if (["/termos", "/privacidade", "/contrato-adesao", "/riscos"].includes(path)) return <LegalPage docId={legalPathToId(path)} />
-  if (path === "/entrar") return <AuthPage mode="entrar" />
+  if (path === "/entrar") return <AuthPage mode="entrar" />; if (path === "/assinatura" || path === "/precos") return <SubscribePage />;
   if (path === "/cadastro") return <AuthPage mode="cadastro" />
   if (path.startsWith("/perfil/")) return <ProfilePage slug={decodeURIComponent(path.split("/").pop() || "")} />
   if (path.startsWith("/asset/"))

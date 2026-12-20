@@ -190,8 +190,7 @@ export function Header({ app = false }: { app?: boolean }) {
           </button>
           <button onClick={() => navigate("/tokenizacao")}>Tokenização</button>
           <button onClick={() => navigate("/imoveis")}>Imóveis</button>
-          <button onClick={() => navigate("/token")}>VKEN</button>
-          <button onClick={() => navigate("/territorio")}>
+          <button onClick={() => navigate("/token")}>VKEN</button><button onClick={() => navigate("/assinatura")}>Preços</button><a className="nav-instagram" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram</a><button onClick={() => navigate("/territorio")}>
             Mercado
           </button>
           <button
@@ -223,7 +222,7 @@ export function Header({ app = false }: { app?: boolean }) {
               Entrar
             </Button>
           )}
-          <Button onClick={() => navigate("/territorio")}>
+          {!user && <Button onClick={() => navigate("/cadastro")}>Criar conta grátis</Button>}<Button onClick={() => navigate("/territorio")}>
             Explorar plataforma
           </Button>
         </div>
@@ -286,7 +285,7 @@ export function Footer() {
           </div>
           <div>
             <strong>FOLLOW</strong>
-            <button disabled title="Em breve">LinkedIn</button>
+            <a className="footer-instagram" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram @imov.ken</a><button onClick={() => navigate("/assinatura")}>Preços FREE x PRO</button><button disabled title="Em breve">LinkedIn</button>
             <button disabled title="Em breve">X</button>
           </div>
         </div>
