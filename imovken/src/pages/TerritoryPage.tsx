@@ -185,7 +185,7 @@ export default function TerritoryPage() {
         fillOpacity: score == null ? 0.05 : 0.18,
       })
       const lines = activeDefs.map((c) => `<div>${c.label}: <b>${displayValue(c.key, zone.values[c.key])}</b></div>`).join("")
-      rect.bindPopup(`<div style="min-width:190px"><b>${zone.name}</b><div>Índice composto: <b>${score == null ? "—" : Math.round(score) + "%"}</b></div>${lines || "<div>Ligue ao menos um critério.</div>"}<div style="margin-top:6px;color:#666">Dados de exemplo/simulação. Sem promessa de retorno.</div></div>`)
+      rect.bindPopup(`<div style="min-width:190px"><b>${zone.name}</b><div>Índice composto: <b>${score == null ? "—" : Math.round(score) + "%"}</b></div>${lines || "<div>Ligue ao menos um critério.</div>"}<div style="margin-top:6px;color:#666">Dados de exemplo/simulação. Sem promessa de retorno.</div></div>`, { autoPan: false })
       rect.on("click", () => setSelected(zone))
       rect.addTo(group)
     }
