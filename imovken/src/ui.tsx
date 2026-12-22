@@ -193,6 +193,7 @@ export function Header({ app = false }: { app?: boolean }) {
           <button onClick={() => navigate("/token")}>VKEN</button><button onClick={() => navigate("/assinatura")}>Preços</button><a className="nav-instagram" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram</a><button onClick={() => navigate("/territorio")}>
             Mercado
           </button>
+          <button onClick={() => navigate("/imovcity")}>🎮 ImovCity</button>
           <button
             onClick={() => {
               navigate("/")

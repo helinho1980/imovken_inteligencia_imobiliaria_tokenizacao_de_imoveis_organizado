@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { ValuationTool, ComparablesTool, DocumentsTool } from "./pages/IntelligenceTools"
 import { AppShell, Button, Eyebrow, Footer, Header, Icon, Logo, navigate, type IconName } from "./ui"
 import TerritoryPage from "./pages/TerritoryPage"
+import ImovCityPage from "./pages/ImovCityPage"
 import AuthPage from "./pages/AuthPage"
 import ProfilePage, { PROFILES } from "./pages/ProfilePage"
 import TokenizationPage from "./pages/TokenizationPage"
@@ -608,6 +609,9 @@ function Landing() {
           <Button icon="arrow" onClick={() => navigate("/territorio")}>
             Abrir mapa interativo
           </Button>
+          <Button variant="secondary" icon="arrow" onClick={() => navigate("/imovcity")}>
+            🎮 Jogar o ImovCity (Bauru, região e São Paulo)
+          </Button>
         </div>
       </section>
 
@@ -1186,6 +1190,7 @@ function AppRoutes() {
   if (path === "/intelligence") return <PremiumGate title="Inteligência"><IntelligencePage /></PremiumGate>
   if (path === "/assets") return <AssetsPage />
   if (path === "/territorio") return <TerritoryPage />
+  if (path === "/imovcity") return <ImovCityPage />
   if (path === "/tokenizacao") return <TokenizationPage />
   if (path === "/token") return <TokenPage />
   if (path === "/imoveis") return <ListingsPage />
