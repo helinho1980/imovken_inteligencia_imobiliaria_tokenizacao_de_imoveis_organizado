@@ -192,6 +192,8 @@ export default function TerritoryPage() {
   }, [scored])
 
   function toggle(key: string) { setActive((a) => ({ ...a, [key]: !a[key] })) }
+  const setAllCriteria = (on: boolean) => setActive(Object.fromEntries(CRITERIA.map((c) => [c.key, on])))
+  const setDefaultCriteria = () => setActive({ temperature: true, demanda: true, potencial: true })
 
   function goTo(lat: number, lng: number, label: string, zoom = 13) {
     setPlace(label); setSelected(null)
@@ -249,8 +251,9 @@ export default function TerritoryPage() {
         </div>
       </div>
 
-      <div className="demo-banner" role="note">
-        <Icon name="info" /> <span><b>Simulação com dados de exemplo</b> para análise de cenários, até a integração de dados reais. Não é recomendação de investimento e não promete retorno.</span>
+      <div className="demo-banner" role="note" style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <span style={{ flex: "0 0 auto", fontWeight: 800, letterSpacing: ".08em", fontSize: 11, padding: "4px 10px", borderRadius: 999, background: "#ff7a1a", color: "#1a0d00" }}>SIMULAÇÃO</span>
+        <span style={{ flex: "1 1 260px" }}><Icon name="info" /> <b>Dados de exemplo</b> para análise de cenários, até a integração de dados reais por zona. Cores, média e TOP 5 são simulados — não é recomendação de investimento e não promete retorno nem liquidez.</span>
       </div>
 
       <form onSubmit={searchPlace} style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "14px 0" }}>
@@ -272,22 +275,47 @@ export default function TerritoryPage() {
           <div style={{ position: "static", border: "1px solid rgba(0,229,199,.35)", borderRadius: 16, padding: 16, margin: "12px 0", background: "rgba(0,229,199,.06)" }}>
             <span className="gauge-label">{activeDefs.length ? activeDefs.map((c) => c.label).join(" + ") : "Nenhum critério"} (média da área visível)</span>
             <strong>{average == null ? "—" : `${Math.round(average)}%`}</strong>
-            <div className="gauge-track"><i style={{ width: `${average ?? 0}%` }} /></div>
+            <div className="gauge-track"><i style={{ width: `${average ?? 0}%`, background: average == null ? undefined : heatColor(average), transition: "width .3s" }} /></div>
             <span className="muted small">{activeDefs.length ? `${activeDefs.length} critério(s) ligado(s) combinando no índice` : "Ligue ao menos um critério para gerar o mapa"}</span>
           </div>
 
           <div className="side-block">
-            <p className="side-label">CRITÉRIOS LIGADOS — pode ligar um ou mais</p>
-            <div className="layer-list">
-              {CRITERIA.map((c) => (
-                <button key={c.key} type="button" aria-pressed={!!active[c.key]} className={active[c.key] ? "layer-row on" : "layer-row"} onClick={() => toggle(c.key)}>
-                  <span className={`layer-dot ${c.dot}`} />
-                  <span>{c.label}<small className="muted" style={{ display: "block" }}>{c.hint}</small></span>
-                  <span aria-hidden="true" style={{ marginLeft: "auto", flex: "0 0 auto", width: 52, height: 30, borderRadius: 999, padding: 3, display: "inline-flex", justifyContent: active[c.key] ? "flex-end" : "flex-start", background: active[c.key] ? "linear-gradient(90deg,#00e5c7,#1e7bff)" : "rgba(255,255,255,.18)" }}><i style={{ width: 24, height: 24, borderRadius: "50%", background: "#fff", display: "block" }} /></span>
-                </button>
-              ))}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <p className="side-label" style={{ margin: 0 }}>CRITÉRIOS — pode ligar um ou mais</p>
+              <span role="status" style={{ fontWeight: 800, fontSize: 12, padding: "4px 10px", borderRadius: 999, border: "1px solid rgba(0,229,199,.5)", background: activeDefs.length ? "rgba(0,229,199,.14)" : "rgba(255,122,26,.16)" }}>{activeDefs.length} de {CRITERIA.length} ligados</span>
             </div>
-            {!activeDefs.length && <p className="muted" role="status">Nenhum critério ligado. Ligue ao menos um para ver o mapa de calor, a média e o TOP 5.</p>}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "10px 0" }}>
+              <button type="button" onClick={() => setAllCriteria(true)} disabled={activeDefs.length === CRITERIA.length} style={{ ...chip(activeDefs.length !== CRITERIA.length), padding: "8px 14px", opacity: activeDefs.length === CRITERIA.length ? .45 : 1, cursor: activeDefs.length === CRITERIA.length ? "not-allowed" : "pointer" }}>Ligar todos</button>
+              <button type="button" onClick={() => setAllCriteria(false)} disabled={!activeDefs.length} style={{ ...chip(false), padding: "8px 14px", opacity: !activeDefs.length ? .45 : 1, cursor: !activeDefs.length ? "not-allowed" : "pointer" }}>Limpar</button>
+              <button type="button" onClick={setDefaultCriteria} style={{ ...chip(false), padding: "8px 14px" }}>Padrão (3)</button>
+            </div>
+            <p className="muted small" style={{ marginTop: 0 }}>O índice é a média ponderada dos ligados. <b>Oferta entra invertida</b>: muita oferta reduz o índice.</p>
+            <div className="layer-list" style={{ display: "grid", gap: 8 }}>
+              {CRITERIA.map((c) => {
+                const on = !!active[c.key]
+                return (
+                <button key={c.key} type="button" aria-pressed={on} aria-label={`${c.label}: ${on ? "ligado" : "desligado"}. Toque para ${on ? "desligar" : "ligar"}.`} className={on ? "layer-row on" : "layer-row"} onClick={() => toggle(c.key)}
+                  style={{ height: "auto", minHeight: 58, flexWrap: "wrap", rowGap: 6, padding: "10px 12px", borderRadius: 14, border: `1px solid ${on ? "rgba(0,229,199,.65)" : "rgba(255,255,255,.14)"}`, background: on ? "rgba(0,229,199,.10)" : "rgba(255,255,255,.02)", opacity: on ? 1 : .62 }}>
+                  <span className={`layer-dot ${c.dot}`} />
+                  <span style={{ fontWeight: on ? 800 : 500 }}>{c.label}<small className="muted" style={{ display: "block", fontWeight: 400 }}>{c.hint}</small></span>
+                  <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8, flex: "0 0 auto" }}>
+                    <span aria-hidden="true" style={{ fontSize: 10, fontWeight: 800, letterSpacing: ".06em", color: on ? "#00e5c7" : "#8a919d" }}>{on ? "LIGADO" : "DESLIGADO"}</span>
+                    <span aria-hidden="true" style={{ width: 52, height: 30, borderRadius: 999, padding: 3, display: "inline-flex", justifyContent: on ? "flex-end" : "flex-start", background: on ? "linear-gradient(90deg,#00e5c7,#1e7bff)" : "rgba(255,255,255,.18)" }}><i style={{ width: 24, height: 24, borderRadius: "50%", background: "#fff", display: "block" }} /></span>
+                  </span>
+                </button>
+                )
+              })}
+            </div>
+            {!activeDefs.length && (
+              <div role="status" style={{ marginTop: 12, border: "1px dashed rgba(255,122,26,.7)", borderRadius: 14, padding: 14 }}>
+                <b>Nenhum critério ligado.</b>
+                <p className="muted" style={{ margin: "6px 0 10px" }}>Sem critério não há mapa de calor, média nem TOP 5. Comece pelo padrão ou ligue todos:</p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" onClick={setDefaultCriteria} style={{ ...chip(true), padding: "8px 14px" }}>Ligar padrão</button>
+                  <button type="button" onClick={() => setAllCriteria(true)} style={{ ...chip(false), padding: "8px 14px" }}>Ligar todos</button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="side-block">
@@ -300,30 +328,54 @@ export default function TerritoryPage() {
             <p className="muted small">Conservador pesa liquidez/oferta; agressivo pesa valorização/potencial. O índice, as cores e o TOP 5 recalculam na hora.</p>
           </div>
 
-          <div className="heat-legend"><span>Frio</span><div className="heat-bar" /><span>Quente</span></div>
+          <div className="side-block" aria-label="Legenda do mapa de calor">
+            <p className="side-label">LEGENDA — ÍNDICE COMPOSTO (SIMULAÇÃO)</p>
+            <div aria-hidden="true" style={{ height: 14, borderRadius: 999, background: "linear-gradient(90deg,#2962ff 0%,#00b8d9 30%,#00d68f 44%,#ffc400 58%,#ff7a1a 72%,#ff3d2e 85%)", border: "1px solid rgba(255,255,255,.25)" }} />
+            <div aria-hidden="true" style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 4 }} className="muted"><span>0 · frio</span><span>30</span><span>44</span><span>58</span><span>72</span><span>85–100 · quente</span></div>
+            <p className="muted small" style={{ marginBottom: 0 }}>A cor de cada zona é o índice simulado dos critérios ligados: <b>azul = baixo</b>, <b>verde/amarelo = médio</b>, <b>laranja/vermelho = alto</b>. Não é preço, retorno nem liquidez real. Cinza = nenhum critério ligado.</p>
+          </div>
 
           <div className="side-block">
-            <p className="side-label">TOP 5 · ÁREA VISÍVEL{activeDefs.length ? ` · ${activeDefs.map((c) => c.label).join(" + ").toUpperCase()}` : ""}</p>
+            <p className="side-label">TOP 5 · ÁREA VISÍVEL (SIMULAÇÃO){activeDefs.length ? ` · ${activeDefs.map((c) => c.label).join(" + ").toUpperCase()}` : ""}</p>
             {top5.length ? (
-              <ol className="rank-list">
-                {top5.map(({ zone, score }, i) => (
+              <>
+              <p className="muted small" style={{ marginTop: 0 }}>Toque numa zona para aproximar e ver o detalhe. Score = índice composto simulado (0–100).</p>
+              <ol className="rank-list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {top5.map(({ zone, score }, i) => {
+                  const v = Math.round(score ?? 0)
+                  const isSel = selected?.id === zone.id
+                  return (
                   <li key={zone.id}>
-                    <button type="button" onClick={() => { setSelected(zone); mapRef.current?.flyTo([zone.lat, zone.lng], Math.max(14, view?.zoom ?? 13)) }}
-                      style={{ display: "flex", justifyContent: "space-between", width: "100%", background: "none", border: 0, color: "inherit", cursor: "pointer", padding: "8px 0", textAlign: "left" }}>
-                      <span>{i + 1}. {zone.name}</span><b>{Math.round(score ?? 0)}%</b>
+                    <button type="button" aria-current={isSel || undefined} onClick={() => { setSelected(zone); mapRef.current?.flyTo([zone.lat, zone.lng], Math.max(14, view?.zoom ?? 13)) }}
+                      style={{ display: "grid", gridTemplateColumns: "34px minmax(0,1fr) auto", alignItems: "center", gap: 10, width: "100%", border: `1px solid ${isSel ? "rgba(0,229,199,.7)" : "rgba(255,255,255,.10)"}`, borderRadius: 14, background: isSel ? "rgba(0,229,199,.10)" : "rgba(255,255,255,.03)", color: "inherit", cursor: "pointer", padding: "10px 12px", textAlign: "left" }}>
+                      <span aria-label={`Posição ${i + 1}`} style={{ width: 30, height: 30, borderRadius: "50%", display: "grid", placeItems: "center", fontWeight: 900, color: "#04121f", background: heatColor(v) }}>{i + 1}</span>
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: "block", fontWeight: 700, overflowWrap: "anywhere" }}>{zone.name}</span>
+                        <span aria-hidden="true" style={{ display: "block", height: 7, borderRadius: 999, background: "rgba(255,255,255,.14)", marginTop: 6, overflow: "hidden" }}><i style={{ display: "block", height: "100%", width: `${v}%`, borderRadius: 999, background: heatColor(v) }} /></span>
+                      </span>
+                      <span style={{ textAlign: "right" }}><b style={{ fontSize: 20 }}>{v}%</b><small className="muted" style={{ display: "block" }}>sim.</small></span>
                     </button>
                   </li>
-                ))}
+                  )
+                })}
               </ol>
-            ) : <p className="muted">Ligue ao menos um critério para ver o TOP 5.</p>}
+              </>
+            ) : (
+              <div role="status" style={{ border: "1px dashed rgba(255,122,26,.7)", borderRadius: 14, padding: 14 }}>
+                <b>TOP 5 vazio por enquanto.</b>
+                <p className="muted" style={{ margin: "6px 0 10px" }}>Ligue ao menos um critério para ordenar as zonas da área visível.</p>
+                <button type="button" onClick={setDefaultCriteria} style={{ ...chip(true), padding: "8px 14px" }}>Ligar critérios padrão</button>
+              </div>
+            )}
           </div>
         </aside>
 
         <section style={{ order: 1, position: "static" }}>
           <div style={{ position: "relative" }}>
             <div ref={mapEl} className="territory-map" role="application" aria-label="Mapa navegável de tendências imobiliárias (simulação)"
-              style={{ height: "min(68vh, 620px)", minHeight: 440, borderRadius: 16, overflow: "hidden", zIndex: 0 }} />
-            <div style={{ position: "absolute", top: 12, right: 12, zIndex: 600, display: "flex", gap: 6 }}>
+              style={{ height: "clamp(380px, 62dvh, 620px)", borderRadius: 16, overflow: "hidden", zIndex: 0 }} />
+            <div aria-hidden="true" style={{ position: "absolute", top: 12, left: 12, zIndex: 600, pointerEvents: "none", maxWidth: "46%", lineHeight: 1.35, fontWeight: 800, fontSize: 11, letterSpacing: ".06em", padding: "7px 11px", borderRadius: 999, background: "rgba(255,122,26,.94)", color: "#1a0d00", boxShadow: "0 4px 18px rgba(0,0,0,.4)" }}>SIMULAÇÃO · DADOS DE EXEMPLO</div>
+            <div style={{ position: "absolute", top: 12, right: 12, zIndex: 600, display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "55%" }}>
               {(Object.keys(BASEMAPS) as BasemapKey[]).map((k) => (
                 <button key={k} type="button" aria-pressed={basemap === k} onClick={() => setBasemap(k)}
                   style={{ ...chip(basemap === k), padding: "10px 16px", boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>{BASEMAPS[k].label}</button>
@@ -332,6 +384,7 @@ export default function TerritoryPage() {
             {!activeDefs.length && (
               <div role="status" style={{ position: "absolute", left: 12, bottom: 28, zIndex: 600, background: "rgba(4,18,31,.92)", border: "1px solid #ff7a1a", borderRadius: 12, padding: "12px 14px", maxWidth: 340 }}>
                 <b>Ligue ao menos um critério</b> para gerar o mapa de calor desta área.
+                <div style={{ marginTop: 10 }}><button type="button" onClick={setDefaultCriteria} style={{ ...chip(true), padding: "8px 14px" }}>Ligar padrão</button></div>
               </div>
             )}
           </div>
@@ -354,8 +407,13 @@ export default function TerritoryPage() {
       </div>
 
       <div className="sources-card">
-        <h2>Como ler esta simulação</h2>
-        <p className="muted">Cada zona colorida da área visível recebe valores de exemplo por critério. O índice composto é a média ponderada normalizada dos critérios ligados (oferta alta reduz a pressão, por isso entra invertida), com pesos do cenário escolhido. Média e TOP 5 são sempre da área que está na tela e mudam conforme você navega. Mapa de ruas © OpenStreetMap contributors; satélite Esri World Imagery. Até a integração de dados reais, trate tudo como simulação para análise — não como recomendação nem promessa de retorno.</p>
+        <h2>Como ler <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".06em", padding: "4px 10px", borderRadius: 999, background: "#ff7a1a", color: "#1a0d00", verticalAlign: "middle" }}>SIMULAÇÃO</span></h2>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 12 }}>
+          <div style={{ border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, padding: 14 }}><b>1 · Ligue critérios</b><p className="muted" style={{ marginBottom: 0 }}>Um ou mais. O índice composto é a média ponderada normalizada dos ligados, com os pesos do cenário — e <b>oferta entra invertida</b> (muita oferta reduz o índice).</p></div>
+          <div style={{ border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, padding: 14 }}><b>2 · Navegue no mapa</b><p className="muted" style={{ marginBottom: 0 }}>Arraste e dê zoom: cores, média e TOP 5 são sempre da <b>área visível</b> e recalculam ao navegar. Azul = índice baixo; vermelho = alto (ver legenda).</p></div>
+          <div style={{ border: "1px solid rgba(255,255,255,.14)", borderRadius: 14, padding: 14 }}><b>3 · Toque numa zona</b><p className="muted" style={{ marginBottom: 0 }}>Veja o valor simulado de cada critério ligado, ou use o TOP 5 para aproximar. Valores são de exemplo — não são preço, retorno nem liquidez reais.</p></div>
+        </div>
+        <p className="muted" style={{ marginBottom: 0 }}>Mapa de ruas © OpenStreetMap contributors; satélite Esri World Imagery. Até a integração de dados reais por zona, trate tudo como simulação para análise de cenários — não como recomendação nem promessa de retorno.</p>
       </div>
     <FontesDados /></AppShell>
   )
@@ -399,22 +457,36 @@ function FontesDados() {
     load()
     return () => { alive = false }
   }, [])
+  const grupo = (f: (typeof FONTES)[number]) => f.status.startsWith("Integrado") ? "integrado" : f.status.startsWith("Link") ? "link" : "roadmap"
+  const grupos = [
+    { key: "integrado", titulo: "Já integrado (dado real ao vivo)", nota: "Buscado na hora da fonte pública oficial, sem chave.", cor: "#00e5c7" },
+    { key: "link", titulo: "Link externo oficial (ainda não alimenta o mapa)", nota: "Fonte pública real para consultar — os valores do mapa continuam simulados.", cor: "#ffc400" },
+    { key: "roadmap", titulo: "Roadmap / em negociação (não prometer)", nota: "Ainda não temos esse dado; entra só quando a integração/parceria existir.", cor: "#ff7a1a" },
+  ] as const
   return (
     <div className="sources-card" style={{ marginTop: 18 }}>
       <h2>Fontes de dados e roadmap</h2>
-      <p className="muted">O mapa acima continua sendo <b>simulação com dados de exemplo</b>. Abaixo está o que já está linkado/integrado de fontes públicas oficiais e o que é roadmap — sem prometer dado que ainda não temos.</p>
+      <p className="muted">O mapa acima continua sendo <b>simulação com dados de exemplo</b>. Abaixo, o que já é real, o que é só link oficial e o que é roadmap — sem prometer dado que ainda não temos.</p>
       <p role="status"><b>Índices ao vivo:</b> {indices}</p>
-      <div style={{ display: "grid", gap: 10 }}>
-        {FONTES.map((f) => (
-          <div key={f.nome} style={{ border: "1px solid rgba(255,255,255,.14)", borderRadius: 12, padding: "12px 14px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-              <b>{f.nome}</b><span className="muted small">{f.status}</span>
-            </div>
-            <p className="muted" style={{ margin: "6px 0" }}>{f.fornece}</p>
-            <p className="muted small" style={{ margin: 0 }}>Atualização: {f.atualizado}{f.url ? <> · <a href={f.url} target="_blank" rel="noreferrer">link oficial</a></> : null}</p>
+      <p className="muted small" role="status">{grupos.map((g) => `${FONTES.filter((f) => grupo(f) === g.key).length} ${g.titulo.toLowerCase()}`).join(" · ")}</p>
+      {grupos.map((g) => (
+        <section key={g.key} aria-label={g.titulo} style={{ marginTop: 18 }}>
+          <h3 style={{ margin: "0 0 4px", fontSize: 16 }}><span aria-hidden="true" style={{ display: "inline-block", width: 10, height: 10, borderRadius: "50%", background: g.cor, marginRight: 8 }} />{g.titulo}</h3>
+          <p className="muted small" style={{ marginTop: 0 }}>{g.nota}</p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 10 }}>
+            {FONTES.filter((f) => grupo(f) === g.key).map((f) => (
+              <div key={f.nome} style={{ border: `1px solid ${g.cor}55`, borderRadius: 12, padding: "12px 14px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                  <b>{f.nome}</b>
+                  <span style={{ fontSize: 11, fontWeight: 800, padding: "3px 9px", borderRadius: 999, border: `1px solid ${g.cor}`, color: g.cor }}>{g.key === "integrado" ? "REAL · AO VIVO" : g.key === "link" ? "LINK OFICIAL" : "ROADMAP"}</span>
+                </div>
+                <p className="muted" style={{ margin: "6px 0" }}>{f.fornece}</p>
+                <p className="muted small" style={{ margin: 0 }}>{f.status} · Atualização: {f.atualizado}{f.url ? <> · <a href={f.url} target="_blank" rel="noreferrer">link oficial</a></> : null}</p>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </section>
+      ))}
       <p className="muted" style={{ marginTop: 14 }}><b>É imobiliária ou consultor?</b> Queremos parceiros para alimentar oferta, demanda e preços locais com dados reais. Nenhum parceiro está anunciado ainda — fale com a Imovken pelos canais do site para entrar como fonte parceira.</p>
     </div>
   )
