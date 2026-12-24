@@ -161,20 +161,36 @@ function heatColor(heat: number, light = 0) {
 
 type Owned = { id: string; city: string; district: string; paid: number; value: number }
 
+const DEFAULT_CAM = { yaw: 0.7, pitch: 0.62, zoom: 1, cx: 52, cy: 39 }
+const INITIAL_BUDGET = 500000
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+
 export default function ImovCityPage() {
   const [cityId, setCityId] = useState("bauru")
   const city = CITIES.find((c) => c.id === cityId) || CITIES[0]
   const buildings = useMemo(() => buildCity(city), [city])
   const [selected, setSelected] = useState<Building | null>(null)
-  const [budget, setBudget] = useState(500000)
+  const [budget, setBudget] = useState(INITIAL_BUDGET)
   const [owned, setOwned] = useState<Owned[]>([])
   const [year, setYear] = useState(2026)
   const [mission, setMission] = useState<boolean[]>([false, false, false])
   const [msg, setMsg] = useState("")
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const cam = useRef({ yaw: 0.7, pitch: 0.62, zoom: 1, cx: 52, cy: 39 })
-  const polys = useRef<{ b: Building; pts: [number, number][] }[]>([])
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const cam = useRef({ ...DEFAULT_CAM })
+  const polys = useRef<{ b: Building; minX: number; maxX: number; minY: number; maxY: number }[]>([])
+  const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean; t: number } | null>(null)
+  const velocity = useRef({ yaw: 0, pitch: 0 }) // rad/ms, p/ inércia leve ao soltar
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ dist: number; active: boolean }>({ dist: 0, active: false })
+  const drawRef = useRef<() => void>(() => {})
+  const labelWidths = useRef(new Map<string, number>())
+  const ownedIds = useMemo(() => new Set(owned.map((o) => o.id)), [owned])
+  // cores pré-calculadas: heatColor não roda de novo a cada frame
+  const buildingColors = useMemo(
+    () => new Map(buildings.map((b) => [b.id, [heatColor(b.heat, -18), heatColor(b.heat, -38), heatColor(b.heat, 22)] as const])),
+    [buildings],
+  )
+  const invalidate = () => drawRef.current()
 
   useEffect(() => { setSelected(null); setMsg("") }, [cityId])
 
@@ -184,17 +200,29 @@ export default function ImovCityPage() {
     const ctx = canvas.getContext("2d")
     if (!ctx) return
     let raf = 0
+    let dirty = true
+    let visible = true
+    let last = 0
+    let gradient: CanvasGradient | null = null
+    let gradientH = 0
+
     const draw = () => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
       const W = canvas.clientWidth, H = canvas.clientHeight
-      if (canvas.width !== W * dpr) { canvas.width = W * dpr; canvas.height = H * dpr }
+      if (!W || !H) return
+      // DPR limitado: nítido sem custo de telas 3x
+      const dpr = Math.min(1.75, window.devicePixelRatio || 1)
+      const pxW = Math.round(W * dpr), pxH = Math.round(H * dpr)
+      if (canvas.width !== pxW || canvas.height !== pxH) { canvas.width = pxW; canvas.height = pxH }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      const grad = ctx.createLinearGradient(0, 0, 0, H)
-      grad.addColorStop(0, "#071426"); grad.addColorStop(1, "#0a1f33")
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H)
+      if (!gradient || gradientH !== H) {
+        gradient = ctx.createLinearGradient(0, 0, 0, H)
+        gradient.addColorStop(0, "#071426"); gradient.addColorStop(1, "#0a1f33")
+        gradientH = H
+      }
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, W, H)
       const { yaw, pitch, zoom, cx, cy } = cam.current
       const scale = (Math.min(W, H) / 95) * zoom
-      const cosY = Math.cos(yaw), sinY = Math.sin(yaw), cosP = Math.cos(pitch), sinP = Math.sin(pitch)
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw), sinP = Math.sin(pitch)
       const proj = (x: number, y: number, z: number): [number, number, number] => {
         const dx = x - cx, dy = y - cy
         const rx = dx * cosY - dy * sinY, ry = dx * sinY + dy * cosY
@@ -211,52 +239,114 @@ export default function ImovCityPage() {
         const pa = proj(a.x, a.y, 0), pb = proj(b.x, b.y, 0); return pa[2] - pb[2]
       })
       polys.current = []
-      const ownedIds = new Set(owned.map((o) => o.id))
       for (const b of sorted) {
         const corners: [number, number, number][] = [
           [b.x, b.y, 0], [b.x + b.w, b.y, 0], [b.x + b.w, b.y + b.d, 0], [b.x, b.y + b.d, 0],
         ]
         const top = corners.map(([x, y]) => proj(x, y, b.h))
         const base = corners.map(([x, y]) => proj(x, y, 0))
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+        for (const p of [...top, ...base]) {
+          if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0]
+          if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]
+        }
+        if (maxX < 0 || minX > W || maxY < 0 || minY > H) continue // fora da tela: não desenha nem clica
         const isSel = selected?.id === b.id, isOwned = ownedIds.has(b.id)
+        const colors = buildingColors.get(b.id)
         // faces laterais (todas, painter resolve)
         for (let f = 0; f < 4; f++) {
           const g = (f + 1) % 4
           ctx.beginPath()
           ctx.moveTo(base[f][0], base[f][1]); ctx.lineTo(base[g][0], base[g][1])
           ctx.lineTo(top[g][0], top[g][1]); ctx.lineTo(top[f][0], top[f][1]); ctx.closePath()
-          ctx.fillStyle = heatColor(b.heat, f % 2 ? -38 : -18); ctx.fill()
+          ctx.fillStyle = colors ? colors[f % 2] : heatColor(b.heat, f % 2 ? -38 : -18); ctx.fill()
         }
         ctx.beginPath(); top.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath()
-        ctx.fillStyle = isSel ? "#ffffff" : heatColor(b.heat, 22); ctx.fill()
+        ctx.fillStyle = isSel ? "#ffffff" : colors ? colors[2] : heatColor(b.heat, 22); ctx.fill()
         if (isOwned || isSel) { ctx.strokeStyle = isSel ? "#f97316" : "#facc15"; ctx.lineWidth = 2; ctx.stroke() }
-        polys.current.push({ b, pts: [...top.map((p): [number, number] => [p[0], p[1]]), ...base.map((p): [number, number] => [p[0], p[1]])] })
+        polys.current.push({ b, minX, maxX, minY, maxY })
       }
-      // rótulos dos bairros
+      // rótulos dos bairros (largura medida uma vez por nome)
       ctx.font = "600 11px system-ui, sans-serif"; ctx.textAlign = "center"
       for (const dist of city.districts) {
         const p = proj(dist.col * 26 + 11, dist.row * 26 + 11, 7.5)
-        ctx.fillStyle = "rgba(4,18,32,.72)"
+        if (p[0] < -80 || p[0] > W + 80 || p[1] < 0 || p[1] > H) continue
         const label = dist.name.length > 26 ? dist.name.slice(0, 25) + "…" : dist.name
-        const tw = ctx.measureText(label).width
+        let tw = labelWidths.current.get(label)
+        if (tw === undefined) { tw = ctx.measureText(label).width; labelWidths.current.set(label, tw) }
+        ctx.fillStyle = "rgba(4,18,32,.72)"
         ctx.fillRect(p[0] - tw / 2 - 5, p[1] - 10, tw + 10, 16)
         ctx.fillStyle = "#a5f3fc"; ctx.fillText(label, p[0], p[1] + 2)
       }
-      raf = requestAnimationFrame(draw)
     }
-    raf = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(raf)
-  }, [buildings, city, selected, owned])
+
+    // Desenho sob demanda: sem RAF ocioso. O loop só roda p/ inércia
+    // ou quando algo muda (arraste, zoom, seleção, resize, cidade).
+    const loop = (t: number) => {
+      raf = 0
+      if (!visible || document.hidden) { last = 0; return }
+      const dt = last ? Math.min(50, t - last) : 16.7
+      last = t
+      const v = velocity.current
+      const gliding = !drag.current && (Math.abs(v.yaw) > 0.00002 || Math.abs(v.pitch) > 0.00002)
+      if (gliding) {
+        cam.current.yaw += v.yaw * dt
+        const nextPitch = clamp(cam.current.pitch + v.pitch * dt, 0.25, 1.15)
+        if (nextPitch === 0.25 || nextPitch === 1.15) v.pitch = 0
+        cam.current.pitch = nextPitch
+        const decay = Math.pow(0.94, dt / 16.7)
+        v.yaw *= decay; v.pitch *= decay
+        dirty = true
+      }
+      if (dirty) { draw(); dirty = false }
+      if (gliding) raf = requestAnimationFrame(loop)
+      else last = 0
+    }
+    const schedule = () => {
+      dirty = true
+      if (!raf && visible && !document.hidden) raf = requestAnimationFrame(loop)
+    }
+    drawRef.current = schedule
+    schedule()
+
+    // Pausa fora da tela / aba oculta; retoma ao voltar
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      if (visible) schedule()
+      else if (raf) { cancelAnimationFrame(raf); raf = 0; last = 0 }
+    }, { threshold: 0.01 })
+    io.observe(canvas)
+    const ro = new ResizeObserver(schedule)
+    ro.observe(canvas)
+    const onVisibility = () => { if (!document.hidden) schedule() }
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      io.disconnect(); ro.disconnect()
+      document.removeEventListener("visibilitychange", onVisibility)
+      if (drawRef.current === schedule) drawRef.current = () => {}
+    }
+  }, [buildings, buildingColors, city, selected, ownedIds])
 
   const pick = (mx: number, my: number) => {
     // do mais próximo (último desenhado) para o mais distante
     for (let i = polys.current.length - 1; i >= 0; i--) {
-      const { b, pts } = polys.current[i]
-      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
-      if (mx >= Math.min(...xs) && mx <= Math.max(...xs) && my >= Math.min(...ys) && my <= Math.max(...ys)) {
+      const { b, minX, maxX, minY, maxY } = polys.current[i]
+      if (mx >= minX && mx <= maxX && my >= minY && my <= maxY) {
         setSelected(b); return
       }
     }
+    setSelected(null) // toque no vazio fecha a ficha
+  }
+
+  const zoomBy = (factor: number) => {
+    cam.current.zoom = clamp(cam.current.zoom * factor, 0.55, 2.6)
+    invalidate()
+  }
+  const resetCamera = () => {
+    cam.current = { ...DEFAULT_CAM }
+    velocity.current = { yaw: 0, pitch: 0 }
+    invalidate()
   }
 
   const buy = () => {
@@ -278,16 +368,33 @@ export default function ImovCityPage() {
       return { ...o, value: Math.max(10000, Math.round(o.value * (1 + growth) / 100) * 100) }
     }))
     setYear(next)
-    setMsg(`Ano ${next}: valores simulados recalculados. Simulação educativa — no mundo real, imóvel pode desvalorizar.`)
+    setMsg(owned.length
+      ? `Ano ${next}: valores simulados recalculados. Simulação educativa — no mundo real, imóvel pode desvalorizar.`
+      : `Ano ${next}: você ainda não tem lote no jogo. Clique num prédio e compre com o orçamento fictício para ver a simulação andar.`)
+  }
+
+  const resetGame = () => {
+    setBudget(INITIAL_BUDGET); setOwned([]); setYear(2026); setSelected(null)
+    setMsg("Jogo reiniciado: orçamento fictício de volta a R$ 500 mil. Nenhum dinheiro real envolvido.")
   }
 
   const patrimony = budget + owned.reduce((s, o) => s + o.value, 0)
+  const result = patrimony - INITIAL_BUDGET
+  const selectedOwned = !!selected && ownedIds.has(selected.id)
+  const canAfford = !!selected && selected.price <= budget
+  const missionDone = mission.filter(Boolean).length
+  const nextMissionStep = mission.findIndex((m) => !m)
   const oferta = selected ? Math.max(4, Math.round(38 - selected.heat / 3)) : 0
   const valorizacao = selected ? ((selected.heat - 62) / 4).toFixed(1) : "0"
 
   const card: React.CSSProperties = { background: "rgba(10,31,51,.92)", border: "1px solid rgba(45,212,191,.35)", borderRadius: 16, padding: 16, color: "#e6f4ff" }
   const btn: React.CSSProperties = { background: "#f97316", color: "#fff", border: 0, borderRadius: 999, padding: "10px 18px", fontWeight: 700, cursor: "pointer" }
   const ghost: React.CSSProperties = { ...btn, background: "rgba(45,212,191,.15)", color: "#a5f3fc", border: "1px solid rgba(45,212,191,.5)" }
+  const controlBtn: React.CSSProperties = { ...ghost, minWidth: 44, minHeight: 44, padding: "8px 12px", fontSize: 16, background: "rgba(7,20,38,.88)" }
+  const badge: React.CSSProperties = { display: "inline-block", background: "rgba(250,204,21,.16)", color: "#facc15", border: "1px solid rgba(250,204,21,.55)", borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 700, letterSpacing: 0.4 }
+  const statBox: React.CSSProperties = { background: "rgba(45,212,191,.08)", border: "1px solid rgba(45,212,191,.22)", borderRadius: 12, padding: "8px 10px" }
+  const statLabel: React.CSSProperties = { display: "block", color: "#8fb8d4", fontSize: 12 }
+  const barTrack: React.CSSProperties = { height: 8, borderRadius: 99, background: "rgba(143,184,212,.22)", overflow: "hidden" }
 
   return (
     <main>
@@ -307,7 +414,7 @@ export default function ImovCityPage() {
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "14px 0" }} role="tablist" aria-label="Escolher cidade">
             {CITIES.map((c) => (
-              <button key={c.id} onClick={() => setCityId(c.id)} style={c.id === cityId ? btn : ghost}>
+              <button key={c.id} onClick={() => setCityId(c.id)} aria-pressed={c.id === cityId} style={{ ...(c.id === cityId ? btn : ghost), minHeight: 44 }}>
                 {c.name}/{c.uf}
               </button>
             ))}
@@ -319,82 +426,252 @@ export default function ImovCityPage() {
           <div style={{ position: "relative", borderRadius: 18, overflow: "hidden", border: "1px solid rgba(45,212,191,.4)" }}>
             <canvas
               ref={canvasRef}
+              className="imovcity-canvas"
+              tabIndex={0}
+              role="application"
+              aria-label={`Cidade 3D simulada de ${city.name}. Arraste para girar, use a roda do mouse ou pinça para zoom, clique ou toque num prédio para abrir a ficha. No teclado: setas giram, mais e menos dão zoom, zero restaura a câmera.`}
               style={{ width: "100%", height: 560, display: "block", touchAction: "none", cursor: "grab" }}
-              onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, moved: false }; (e.target as HTMLElement).setPointerCapture(e.pointerId) }}
+              onPointerDown={(e) => {
+                pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+                ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+                ;(e.target as HTMLElement).style.cursor = "grabbing"
+                velocity.current = { yaw: 0, pitch: 0 }
+                if (pointers.current.size === 2) {
+                  const [a, b] = [...pointers.current.values()]
+                  pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), active: true }
+                  if (drag.current) drag.current.moved = true
+                } else {
+                  drag.current = { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, t: performance.now() }
+                }
+              }}
               onPointerMove={(e) => {
+                if (!pointers.current.has(e.pointerId)) return
+                pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+                if (pointers.current.size === 2) {
+                  const [a, b] = [...pointers.current.values()]
+                  const dist = Math.hypot(a.x - b.x, a.y - b.y)
+                  if (pinch.current.dist > 0 && dist > 0) zoomBy(dist / pinch.current.dist)
+                  pinch.current.dist = dist
+                  return
+                }
                 if (!drag.current) return
                 const dx = e.clientX - drag.current.x, dy = e.clientY - drag.current.y
-                if (Math.abs(dx) + Math.abs(dy) > 4) drag.current.moved = true
-                cam.current.yaw += dx * 0.008
-                cam.current.pitch = Math.max(0.25, Math.min(1.15, cam.current.pitch + dy * 0.005))
-                drag.current.x = e.clientX; drag.current.y = e.clientY
+                if (Math.hypot(e.clientX - drag.current.startX, e.clientY - drag.current.startY) > 6) drag.current.moved = true
+                const now = performance.now()
+                const dt = Math.max(1, now - drag.current.t)
+                const dYaw = dx * 0.008, dPitch = dy * 0.005
+                cam.current.yaw += dYaw
+                cam.current.pitch = clamp(cam.current.pitch + dPitch, 0.25, 1.15)
+                // velocidade suavizada p/ inércia leve ao soltar
+                velocity.current.yaw = clamp(velocity.current.yaw * 0.6 + (dYaw / dt) * 0.4, -0.012, 0.012)
+                velocity.current.pitch = clamp(velocity.current.pitch * 0.6 + (dPitch / dt) * 0.4, -0.008, 0.008)
+                drag.current.x = e.clientX; drag.current.y = e.clientY; drag.current.t = now
+                invalidate()
               }}
               onPointerUp={(e) => {
-                if (drag.current && !drag.current.moved) {
+                pointers.current.delete(e.pointerId)
+                ;(e.target as HTMLElement).style.cursor = "grab"
+                if (pointers.current.size < 2) pinch.current.dist = 0
+                if (pointers.current.size > 0) {
+                  // sobrou um dedo da pinça: reancora o arraste p/ não dar salto
+                  const [rest] = [...pointers.current.values()]
+                  drag.current = { x: rest.x, y: rest.y, startX: rest.x, startY: rest.y, moved: true, t: performance.now() }
+                  return
+                }
+                const wasPinch = pinch.current.active
+                pinch.current.active = false
+                if (drag.current && !drag.current.moved && !wasPinch) {
+                  velocity.current = { yaw: 0, pitch: 0 }
                   const r = (e.target as HTMLElement).getBoundingClientRect()
                   pick(e.clientX - r.left, e.clientY - r.top)
+                } else if (performance.now() - (drag.current?.t ?? 0) > 90) {
+                  velocity.current = { yaw: 0, pitch: 0 } // segurou parado: sem deslize
+                } else {
+                  invalidate() // solta com inércia
                 }
                 drag.current = null
               }}
-              onWheel={(e) => { cam.current.zoom = Math.max(0.55, Math.min(2.6, cam.current.zoom * (e.deltaY < 0 ? 1.1 : 0.9))) }}
+              onPointerCancel={(e) => {
+                pointers.current.delete(e.pointerId)
+                pinch.current = { dist: 0, active: false }
+                velocity.current = { yaw: 0, pitch: 0 }
+                drag.current = null
+                ;(e.target as HTMLElement).style.cursor = "grab"
+              }}
+              onWheel={(e) => zoomBy(e.deltaY < 0 ? 1.1 : 0.9)}
+              onKeyDown={(e) => {
+                const step = 0.18
+                if (e.key === "ArrowLeft") cam.current.yaw -= step
+                else if (e.key === "ArrowRight") cam.current.yaw += step
+                else if (e.key === "ArrowUp") cam.current.pitch = clamp(cam.current.pitch - 0.08, 0.25, 1.15)
+                else if (e.key === "ArrowDown") cam.current.pitch = clamp(cam.current.pitch + 0.08, 0.25, 1.15)
+                else if (e.key === "+" || e.key === "=") { zoomBy(1.2); return }
+                else if (e.key === "-") { zoomBy(0.85); return }
+                else if (e.key === "0") { resetCamera(); return }
+                else return
+                e.preventDefault()
+                velocity.current = { yaw: 0, pitch: 0 }
+                invalidate()
+              }}
             />
-            <div style={{ position: "absolute", right: 12, bottom: 12, display: "flex", gap: 6 }}>
-              <button style={ghost} aria-label="Aproximar" onClick={() => (cam.current.zoom = Math.min(2.6, cam.current.zoom * 1.25))}>＋</button>
-              <button style={ghost} aria-label="Afastar" onClick={() => (cam.current.zoom = Math.max(0.55, cam.current.zoom * 0.8))}>－</button>
-              <button style={ghost} aria-label="Girar" onClick={() => (cam.current.yaw += 0.5)}>⟳ Girar</button>
+            <div style={{ position: "absolute", right: 12, bottom: 12, display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              <button style={controlBtn} aria-label="Aproximar (zoom mais)" title="Aproximar" onClick={() => zoomBy(1.25)}>＋</button>
+              <button style={controlBtn} aria-label="Afastar (zoom menos)" title="Afastar" onClick={() => zoomBy(0.8)}>－</button>
+              <button style={controlBtn} aria-label="Girar a câmera" title="Girar" onClick={() => { cam.current.yaw += 0.5; invalidate() }}>⟳</button>
+              <button style={{ ...controlBtn, fontSize: 13, fontWeight: 700 }} aria-label="Restaurar a câmera para a vista inicial" title="Restaurar câmera" onClick={resetCamera}>⌂ Vista inicial</button>
             </div>
-            <div style={{ position: "absolute", left: 12, top: 12, ...card, padding: "8px 12px", fontSize: 13 }}>
-              🏙️ {city.name}/{city.uf} · arraste para voar · clique num prédio
+            <div style={{ position: "absolute", left: 12, bottom: 12, ...card, padding: "7px 11px", fontSize: 12.5, pointerEvents: "none", maxWidth: "calc(100% - 24px)" }} className="imovcity-hint">
+              ✋ Arraste p/ girar · 🔍 roda ou pinça p/ zoom · 👆 toque num prédio p/ ficha
+            </div>
+            <div style={{ position: "absolute", left: 12, top: 12, ...card, padding: "8px 12px", fontSize: 13, pointerEvents: "none" }}>
+              🏙️ {city.name}/{city.uf} · cidade simulada
               <div style={{ marginTop: 6, height: 8, borderRadius: 99, background: "linear-gradient(90deg,#3b5af6,#14b8a6,#36d399,#facc15,#f97316)" }} />
-              <div style={{ display: "flex", justifyContent: "space-between", color: "#8fb8d4" }}><span>frio</span><span>calor simulado</span><span>quente</span></div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, color: "#8fb8d4" }}><span>frio</span><span>calor simulado</span><span>quente</span></div>
             </div>
           </div>
 
           <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div style={card}>
-              <h3 style={{ margin: "0 0 8px" }}>🎮 Modo investidor</h3>
-              <p style={{ margin: "4px 0" }}>Ano: <b>{year}</b> · Caixa fictício: <b>{fmt(budget)}</b></p>
-              <p style={{ margin: "4px 0" }}>Lotes: <b>{owned.length}</b> · Patrimônio simulado: <b style={{ color: "#2dd4bf" }}>{fmt(patrimony)}</b></p>
-              <button style={{ ...btn, marginTop: 8 }} onClick={advanceYear}>⏩ Avançar 1 ano</button>
-              {owned.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <h3 style={{ margin: 0 }}>🎮 Modo investidor</h3>
+                <span style={badge}>SIMULAÇÃO · R$ fictício</span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
+                <div style={statBox}><span style={statLabel}>Ano do jogo</span><b style={{ fontSize: 18 }}>{year}</b></div>
+                <div style={statBox}><span style={statLabel}>Caixa fictício</span><b style={{ fontSize: 18 }}>{fmt(budget)}</b></div>
+                <div style={statBox}><span style={statLabel}>Lotes comprados</span><b style={{ fontSize: 18 }}>{owned.length}</b></div>
+                <div style={statBox}><span style={statLabel}>Patrimônio simulado</span><b style={{ fontSize: 18, color: "#2dd4bf" }}>{fmt(patrimony)}</b></div>
+              </div>
+              <div style={{ ...barTrack, marginTop: 10 }} role="progressbar" aria-label="Caixa fictício restante" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(clamp(budget / INITIAL_BUDGET, 0, 1) * 100)}>
+                <div style={{ height: "100%", width: `${clamp(budget / INITIAL_BUDGET, 0, 1) * 100}%`, background: "#2dd4bf", transition: "width .3s" }} />
+              </div>
+              <p style={{ margin: "6px 0 0", fontSize: 13, color: "#8fb8d4" }}>
+                Resultado simulado vs. os R$ 500 mil iniciais:{" "}
+                <b style={{ color: result >= 0 ? "#36d399" : "#f87171" }}>{result >= 0 ? "+" : "−"}{fmt(Math.abs(result))} fictícios</b>
+                {" "}(pode cair — não é promessa de retorno)
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                <button style={{ ...btn, minHeight: 44 }} onClick={advanceYear}>⏩ Avançar 1 ano</button>
+                <button style={{ ...ghost, minHeight: 44 }} onClick={resetGame}>↺ Reiniciar jogo</button>
+              </div>
+              {owned.length > 0 ? (
                 <ul style={{ margin: "10px 0 0", paddingLeft: 18, color: "#bcd7ea", fontSize: 14 }}>
-                  {owned.map((o) => (
-                    <li key={o.id}>{o.district} ({o.city}): {fmt(o.paid)} → <b style={{ color: o.value >= o.paid ? "#36d399" : "#f87171" }}>{fmt(o.value)}</b></li>
-                  ))}
+                  {owned.map((o) => {
+                    const delta = o.paid ? ((o.value - o.paid) / o.paid) * 100 : 0
+                    return (
+                      <li key={o.id} style={{ margin: "4px 0" }}>
+                        {o.district} ({o.city}): {fmt(o.paid)} →{" "}
+                        <b style={{ color: o.value >= o.paid ? "#36d399" : "#f87171" }}>{fmt(o.value)}</b>{" "}
+                        <span style={{ color: "#8fb8d4" }}>({delta >= 0 ? "+" : ""}{delta.toFixed(1)}% simulado)</span>
+                      </li>
+                    )
+                  })}
                 </ul>
+              ) : (
+                <p style={{ margin: "10px 0 0", fontSize: 14, color: "#8fb8d4" }}>Nenhum lote ainda: toque num prédio, abra a ficha e compre com o orçamento fictício.</p>
               )}
-              {msg && <p style={{ color: "#facc15", fontSize: 14 }}>{msg}</p>}
+              {msg && (
+                <p role="status" aria-live="polite" style={{ color: "#facc15", fontSize: 14, background: "rgba(250,204,21,.1)", border: "1px solid rgba(250,204,21,.35)", borderRadius: 12, padding: "8px 10px" }}>{msg}</p>
+              )}
             </div>
 
-            <div style={card}>
-              <h3 style={{ margin: "0 0 8px" }}>📍 Ficha do lote</h3>
+            <div style={card} className="imovcity-ficha">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <h3 style={{ margin: 0 }}>📍 Ficha do lote</h3>
+                {selected && (
+                  <button
+                    style={{ ...ghost, minWidth: 44, minHeight: 44, padding: "6px 12px" }}
+                    aria-label="Fechar a ficha do lote"
+                    onClick={() => setSelected(null)}
+                  >✕ Fechar</button>
+                )}
+              </div>
               {selected ? (
                 <>
-                  <p style={{ margin: "4px 0", fontSize: 18 }}><b>{selected.district.name}</b> · {city.name}/{city.uf}</p>
-                  <p style={{ margin: "4px 0" }}>🔥 Calor simulado: <b>{selected.heat}/100</b></p>
-                  <p style={{ margin: "4px 0" }}>🏷️ Oferta simulada no entorno: <b>{oferta} imóveis</b></p>
-                  <p style={{ margin: "4px 0" }}>📈 Valorização simulada/ano: <b>{valorizacao}%</b> <span style={{ color: "#8fb8d4" }}>(exemplo, pode ser negativa no real)</span></p>
-                  <p style={{ margin: "4px 0" }}>💰 Preço fictício do lote: <b>{fmt(selected.price)}</b></p>
-                  <button style={{ ...btn, marginTop: 8 }} onClick={buy}>Comprar lote (fictício)</button>
+                  <p style={{ margin: "10px 0 6px", fontSize: 19 }}><b>{selected.district.name}</b> · {city.name}/{city.uf}</p>
+                  <span style={badge}>SIMULAÇÃO · valores fictícios de exemplo</span>
+                  <div style={{ marginTop: 14 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}>
+                      <span>🔥 Calor simulado</span><b>{selected.heat}/100</b>
+                    </div>
+                    <div style={{ ...barTrack, marginTop: 6 }} role="meter" aria-label="Calor simulado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={selected.heat}>
+                      <div style={{ height: "100%", width: `${selected.heat}%`, background: "linear-gradient(90deg,#3b5af6,#14b8a6,#36d399,#facc15,#f97316)" }} />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", color: "#8fb8d4", fontSize: 12, marginTop: 4 }}><span>frio</span><span>quente</span></div>
+                  </div>
+                  <dl style={{ margin: "12px 0 0", display: "grid", gap: 8, fontSize: 15 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                      <dt style={{ color: "#bcd7ea" }}>🏷️ Oferta simulada no entorno</dt><dd style={{ margin: 0 }}><b>{oferta} imóveis</b></dd>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                      <dt style={{ color: "#bcd7ea" }}>📈 Valorização simulada/ano</dt>
+                      <dd style={{ margin: 0, textAlign: "right" }}><b>{valorizacao}%</b> <span style={{ color: "#8fb8d4", fontSize: 12 }}>(exemplo; no real pode ser negativa)</span></dd>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                      <dt style={{ color: "#bcd7ea" }}>💰 Preço fictício do lote</dt><dd style={{ margin: 0 }}><b style={{ fontSize: 17 }}>{fmt(selected.price)}</b></dd>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                      <dt style={{ color: "#bcd7ea" }}>👛 Seu caixa fictício</dt><dd style={{ margin: 0 }}><b>{fmt(budget)}</b></dd>
+                    </div>
+                  </dl>
+                  <button
+                    style={{ ...btn, marginTop: 14, minHeight: 48, width: "100%", opacity: selectedOwned || !canAfford ? 0.55 : 1, cursor: selectedOwned || !canAfford ? "not-allowed" : "pointer" }}
+                    onClick={buy}
+                    disabled={selectedOwned || !canAfford}
+                  >
+                    {selectedOwned ? "✓ Esse lote já é seu no jogo" : canAfford ? `Comprar lote por ${fmt(selected.price)} fictícios` : "Sem caixa fictício suficiente"}
+                  </button>
+                  {!selectedOwned && !canAfford && (
+                    <p style={{ color: "#facc15", fontSize: 13, margin: "8px 0 0" }}>
+                      Faltam {fmt(selected.price - budget)} fictícios. Escolha um bairro mais frio ou reinicie o jogo.
+                    </p>
+                  )}
                 </>
               ) : (
-                <p style={{ color: "#bcd7ea" }}>Clique num prédio da cidade para abrir a ficha com o cruzamento Imovken.</p>
+                <p style={{ color: "#bcd7ea" }}>Toque ou clique num prédio da cidade para abrir a ficha com o cruzamento Imovken (calor, oferta e valorização — tudo simulado).</p>
               )}
             </div>
 
             <div style={card}>
-              <h3 style={{ margin: "0 0 8px" }}>🪙 Missão: tokenizar um imóvel</h3>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <h3 style={{ margin: 0 }}>🪙 Missão: tokenizar um imóvel</h3>
+                <span style={badge}>{missionDone} de 3 passos</span>
+              </div>
+              <div style={{ ...barTrack, marginTop: 10 }} role="progressbar" aria-label="Progresso da missão de tokenização" aria-valuemin={0} aria-valuemax={3} aria-valuenow={missionDone}>
+                <div style={{ height: "100%", width: `${(missionDone / 3) * 100}%`, background: "#36d399", transition: "width .3s" }} />
+              </div>
               {[
                 "1. Documentos e matrícula: confira dono, ônus e regularidade do imóvel.",
                 "2. Estrutura jurídica: defina como o token representa o ativo, com assessoria legal.",
                 "3. Emissão e carteira: crie o token, guarde com segurança e entenda os riscos.",
               ].map((step, i) => (
-                <label key={step} style={{ display: "block", margin: "8px 0", color: mission[i] ? "#36d399" : "#bcd7ea", cursor: "pointer" }}>
-                  <input type="checkbox" checked={mission[i]} onChange={() => setMission(mission.map((m, j) => (j === i ? !m : m)))} /> {step}
+                <label
+                  key={step}
+                  style={{
+                    display: "flex", gap: 10, alignItems: "flex-start", minHeight: 44,
+                    margin: "8px 0", padding: "9px 10px", borderRadius: 12, cursor: "pointer",
+                    color: mission[i] ? "#36d399" : "#bcd7ea",
+                    background: i === nextMissionStep ? "rgba(45,212,191,.1)" : "transparent",
+                    border: i === nextMissionStep ? "1px solid rgba(45,212,191,.5)" : "1px solid transparent",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={mission[i]}
+                    onChange={() => setMission(mission.map((m, j) => (j === i ? !m : m)))}
+                    style={{ width: 20, height: 20, marginTop: 1, flexShrink: 0, accentColor: "#2dd4bf" }}
+                  />
+                  <span>
+                    {i === nextMissionStep && <b style={{ color: "#2dd4bf" }}>Próximo passo: </b>}
+                    <span style={{ textDecoration: mission[i] ? "line-through" : "none" }}>{step}</span>
+                    {mission[i] && " ✓"}
+                  </span>
                 </label>
               ))}
-              {mission.every(Boolean) && <p style={{ color: "#36d399" }}>✅ Missão completa! Na vida real, tokenização exige análise jurídica e não garante liquidez.</p>}
-              <button style={{ ...ghost, marginTop: 6 }} onClick={() => navigate("/tokenizacao")}>Aprender na Imovken →</button>
+              {mission.every(Boolean)
+                ? <p style={{ color: "#36d399" }}>✅ Missão completa! Na vida real, tokenização exige análise jurídica e não garante liquidez nem retorno.</p>
+                : <p style={{ color: "#8fb8d4", fontSize: 13, margin: "4px 0 8px" }}>Marque cada passo conforme aprende. É uma trilha educativa, sem emissão real de token.</p>}
+              <button style={{ ...ghost, marginTop: 6, minHeight: 44 }} onClick={() => navigate("/tokenizacao")}>Aprender na Imovken →</button>
             </div>
 
             <div style={{ ...card, borderColor: "rgba(249,115,22,.6)" }}>
@@ -419,7 +696,18 @@ export default function ImovCityPage() {
         </section>
       </div>
       <Footer />
-      <style>{`@media (max-width: 900px){ .imovcity-grid{ grid-template-columns: 1fr !important; } }`}</style>
+      <style>{`
+        .imovcity-canvas:focus-visible{ outline: 3px solid #2dd4bf; outline-offset: -3px; }
+        @media (max-width: 900px){
+          .imovcity-grid{ grid-template-columns: 1fr !important; }
+          .imovcity-ficha{ order: -1; }
+          .imovcity-canvas{ height: 460px !important; }
+          .imovcity-hint{ bottom: 68px !important; right: 12px; }
+        }
+        @media (max-width: 640px){
+          .imovcity-canvas{ height: 420px !important; }
+        }
+      `}</style>
     </main>
   )
 }
