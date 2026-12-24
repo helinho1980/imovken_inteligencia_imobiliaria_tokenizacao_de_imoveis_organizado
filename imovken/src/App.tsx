@@ -29,6 +29,7 @@ function ArchitecturalVisual() {
   return (
     <div
       className="architecture"
+      role="img"
       aria-label="Estrutura modular de dados imobiliários"
     >
       <div className="architecture-glow" />
@@ -122,23 +123,23 @@ function ArchitecturalVisual() {
           <circle cx="290" cy="419" r="2.6" />
         </g>
       </svg>
-      <div className="data-label label-value">
+      <div aria-hidden="true" className="data-label label-value">
         <i />
         VALUE <strong>87.4</strong>
       </div>
-      <div className="data-label label-data">
+      <div aria-hidden="true" className="data-label label-data">
         <i />
         DATA <strong>24K</strong>
       </div>
-      <div className="data-label label-ai">
+      <div aria-hidden="true" className="data-label label-ai">
         <i />
         AI <strong>ACTIVE</strong>
       </div>
-      <div className="data-label label-rwa">
+      <div aria-hidden="true" className="data-label label-rwa">
         <i />
         RWA <strong>READY</strong>
       </div>
-      <div className="data-label label-token">
+      <div aria-hidden="true" className="data-label label-token">
         <i />
         TOKEN <strong>01</strong>
       </div>
@@ -182,7 +183,7 @@ const solutions = [
 
 function MiniMap({ detailed = false }: { detailed?: boolean }) {
   return (
-    <div className={`mini-map ${detailed ? "map-detailed" : ""}`}>
+    <div className={`mini-map ${detailed ? "map-detailed" : ""}`} aria-hidden="true">
       <div className="map-grid" />
       <svg viewBox="0 0 600 400" preserveAspectRatio="none">
         <path
@@ -237,14 +238,18 @@ function DashboardPreview({ full = false }: { full?: boolean }) {
       <div className="dash-sidebar">
         <Logo compact />
         {["layers", "chart", "map", "data"].map((icon, index) => (
-          <button className={index === 0 ? "active" : ""} key={icon}>
+          <span
+            aria-hidden="true"
+            className={`dash-side-icon ${index === 0 ? "active" : ""}`}
+            key={icon}
+          >
             <Icon name={icon as IconName} />
-          </button>
+          </span>
         ))}
         <div className="sidebar-spacer" />
-        <button>
+        <span aria-hidden="true" className="dash-side-icon">
           <Icon name="menu" />
-        </button>
+        </span>
       </div>
       <div className="dash-main">
         <div className="dash-top">
@@ -284,9 +289,9 @@ function DashboardPreview({ full = false }: { full?: boolean }) {
           <div className="dash-card map-card">
             <div className="card-head">
               <span>Territorial intelligence</span>
-              <button>
+              <span aria-hidden="true" className="dash-chip">
                 <Icon name="layers" size={14} /> CAMADAS
-              </button>
+              </span>
             </div>
             <MiniMap detailed={full} />
           </div>
@@ -358,21 +363,37 @@ function Landing() {
           <div className="hero-copy">
             <Eyebrow dark>REAL ASSET INTELLIGENCE</Eyebrow>
             <h1>
-              O imóvel agora
-              <br />
-              pode ser <span>inteligente.</span>
+              Dados que viram <span>decisões.</span>
             </h1>
             <p>
               Inteligência imobiliária, dados e tokenização para transformar
               ativos reais em novas possibilidades digitais.
             </p>
             <div className="hero-actions">
-              <Button onClick={() => navigate("/intelligence")} icon="arrow">
-                Explorar IMOVKEN
+              <Button onClick={() => navigate("/cadastro")} icon="arrow">
+                Criar conta grátis
               </Button>
               <Button
-                variant="ghost"
+                variant="secondary"
                 icon="arrow"
+                onClick={() => navigate("/territorio")}
+              >
+                Explorar o mapa
+              </Button>
+            </div>
+            <div className="hero-links">
+              <button
+                type="button"
+                onClick={() =>
+                  document
+                    .querySelector("#precos")
+                    ?.scrollIntoView({ behavior: "smooth" })
+                }
+              >
+                Ver preços
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   document
                     .querySelector("#solucao")
@@ -380,9 +401,20 @@ function Landing() {
                 }
               >
                 Como funciona
-              </Button>
+              </button>
+              <button type="button" onClick={() => navigate("/entrar")}>
+                Entrar
+              </button>
+              <a
+                className="instagram-link"
+                href="https://www.instagram.com/imov.ken/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Instagram @imov.ken
+              </a>
             </div>
-            <div className="hero-actions hero-cta-row"><Button onClick={() => navigate("/cadastro")} icon="arrow">Criar conta grátis</Button><Button variant="secondary" onClick={() => navigate("/entrar")}>Entrar</Button><Button variant="ghost" onClick={() => navigate("/assinatura")}>Preços: FREE x PRO R$ 9,99/mês</Button><a className="instagram-link" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram @imov.ken</a></div><div className="hero-meta">
+            <div className="hero-meta">
               <span>DATA-DRIVEN</span>
               <span>INSTITUTIONAL GRADE</span>
               <span>BUILT FOR REAL ASSETS</span>
@@ -464,7 +496,7 @@ function Landing() {
                 <h3>{item.title}</h3>
                 <p>{item.text}</p>
               </div>
-              <button aria-label={`Explorar ${item.title}`} onClick={() => navigate(SOLUTION_ROUTES[item.title] || "/intelligence")}>
+              <button type="button" aria-label={`Explorar ${item.title}`} onClick={() => navigate(SOLUTION_ROUTES[item.title] || "/intelligence")}>
                 <Icon name="arrow" />
               </button>
             </article>
@@ -519,7 +551,7 @@ function Landing() {
         <DashboardPreview />
         <div className="dashboard-caption">
           <span>IMOVKEN INTELLIGENCE PLATFORM — DADOS DE EXEMPLO</span><p className="example-note">Painel ilustrativo: valores, score e tendências são exemplos para mostrar a metodologia, não dados reais de um imóvel nem promessa de retorno.</p>
-          <button onClick={() => navigate("/intelligence")}>
+          <button type="button" onClick={() => navigate("/intelligence")}>
             Explorar dashboard <Icon name="arrow" size={15} />
           </button>
         </div>
@@ -553,7 +585,7 @@ function Landing() {
             ["04", "BLOCKCHAIN", "Registro e rastreabilidade"],
             ["05", "RWA", "Ativo real conectado"],
           ].map((item, i) => (
-            <div className={`token-row token-row-${i}`} key={item[1]} role="button" tabIndex={0} onClick={() => navigate("/tokenizacao")} onKeyDown={(e) => e.key === "Enter" && navigate("/tokenizacao")}>
+            <div className={`token-row token-row-${i}`} key={item[1]} role="button" tabIndex={0} aria-label={`${item[1]} — ver como funciona a tokenização`} onClick={() => navigate("/tokenizacao")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/tokenizacao") } }}>
               <span>{item[0]}</span>
               <div>
                 <strong>{item[1]}</strong>
@@ -590,11 +622,11 @@ function Landing() {
               ["Desenvolvimento", "white", false],
               ["Potencial", "gradient", true],
             ].map((item) => (
-              <button key={String(item[0])}>
-                <i className={`layer-dot ${item[1]}`} />
+              <div className="layer-item" key={String(item[0])}>
+                <i aria-hidden="true" className={`layer-dot ${item[1]}`} />
                 {item[0]}
-                <span className={item[2] ? "toggle on" : "toggle"} />
-              </button>
+                <span aria-hidden="true" className={item[2] ? "toggle on" : "toggle"} />
+              </div>
             ))}
           </div>
           <div className="map-stat">
@@ -607,7 +639,7 @@ function Landing() {
         </div>
         <div className="territory-cta">
           <Button icon="arrow" onClick={() => navigate("/territorio")}>
-            Abrir mapa interativo
+            Explorar o mapa
           </Button>
           <Button variant="secondary" icon="arrow" onClick={() => navigate("/imovcity")}>
             🎮 Jogar o ImovCity (Bauru, região e São Paulo)
@@ -659,6 +691,7 @@ function Landing() {
               <h3>{item[1]}</h3>
               <p>{item[2]}</p>
               <button
+                type="button"
                 aria-label={`Ver o perfil ${item[1]}`}
                 onClick={() => navigate(`/perfil/${item[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()}`)}
               >
@@ -670,7 +703,7 @@ function Landing() {
         <div className="audience-extra">
           <span>Também para:</span>
           {PROFILES.filter((p) => p.slug === "corretores" || p.slug === "entusiastas").map((p) => (
-            <button key={p.slug} onClick={() => navigate(`/perfil/${p.slug}`)}>
+            <button type="button" key={p.slug} onClick={() => navigate(`/perfil/${p.slug}`)}>
               {p.title} <Icon name="arrow" size={14} />
             </button>
           ))}
@@ -697,9 +730,28 @@ function Landing() {
           começa com <span>dados.</span>
         </h2>
         <p>Conheça a inteligência por trás dos ativos.</p>
-        <Button onClick={() => navigate("/intelligence")} icon="arrow">
-          Conhecer IMOVKEN
-        </Button>
+        <div className="final-cta-actions">
+          <Button onClick={() => navigate("/cadastro")} icon="arrow">
+            Criar conta grátis
+          </Button>
+          <Button
+            variant="secondary"
+            icon="arrow"
+            onClick={() => navigate("/territorio")}
+          >
+            Explorar o mapa
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() =>
+              document
+                .querySelector("#precos")
+                ?.scrollIntoView({ behavior: "smooth" })
+            }
+          >
+            Ver preços
+          </Button>
+        </div>
       </section>
       <Footer />
     </main>
