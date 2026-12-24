@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useMe, session } from "./api"
 
 export type IconName = "arrow" | "brain" | "chart" | "check" | "chevron" | "clock" | "data" | "filter" | "layers" | "map" | "menu" | "search" | "shield" | "spark" | "token" | "trend" | "x"
@@ -125,7 +125,7 @@ export function Logo({
   light?: boolean
 }) {
   return (
-    <div className={`logo-wrap ${light ? "logo-light" : ""}`} aria-label="IMOVKEN">
+    <div className={`logo-wrap ${light ? "logo-light" : ""}`}>
       <svg className="logo-mark" viewBox="0 0 40 40" fill="none" aria-hidden="true">
         <defs>
           <linearGradient id="logoGrad" x1="6" y1="2" x2="34" y2="36" gradientUnits="userSpaceOnUse">
@@ -167,47 +167,121 @@ export function Button({
   disabled?: boolean
 }) {
   return (
-    <button className={`btn btn-${variant}`} onClick={onClick} disabled={disabled}>
+    <button type="button" className={`btn btn-${variant}`} onClick={onClick} disabled={disabled}>
       <span>{children}</span>
       {icon && <Icon name={icon} size={16} />}
     </button>
   )
 }
 
+const NAV_ITEMS: Array<{ label: string; path: string }> = [
+  { label: "Product", path: "/assets" },
+  { label: "Intelligence", path: "/intelligence" },
+  { label: "Tokenização", path: "/tokenizacao" },
+  { label: "Imóveis", path: "/imoveis" },
+  { label: "VKEN", path: "/token" },
+  { label: "Preços", path: "/assinatura" },
+  { label: "Mercado", path: "/territorio" },
+  { label: "🎮 ImovCity", path: "/imovcity" },
+]
+
 export function Header({ app = false }: { app?: boolean }) {
   const [open, setOpen] = useState(false)
+  const [path, setPath] = useState(() => window.location.pathname)
   const { user } = useMe()
+
+  useEffect(() => {
+    const update = () => setPath(window.location.pathname)
+    window.addEventListener("popstate", update)
+    return () => window.removeEventListener("popstate", update)
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [open ])
+
+  const go = (to: string) => {
+    setOpen(false)
+    navigate(to)
+  }
+  const goSobre = () => {
+    setOpen(false)
+    navigate("/")
+    setTimeout(
+      () => document.querySelector("#sobre")?.scrollIntoView({ behavior: "smooth" }),
+      50,
+    )
+  }
+  const isActive = (to: string) =>
+    path === to || (to === "/assinatura" && path === "/precos")
+
   return (
     <header className={`header ${app ? "header-app" : ""}`}>
       <div className="header-inner">
-        <button className="logo-button" onClick={() => navigate("/")}>
+        <button
+          type="button"
+          className="logo-button"
+          aria-label="IMOVKEN — página inicial"
+          onClick={() => go("/")}
+        >
           <Logo />
         </button>
-        <nav className={`nav ${open ? "nav-open" : ""}`}>
-          <button onClick={() => navigate("/assets")}>Product</button>
-          <button onClick={() => navigate("/intelligence")}>
-            Intelligence
-          </button>
-          <button onClick={() => navigate("/tokenizacao")}>Tokenização</button>
-          <button onClick={() => navigate("/imoveis")}>Imóveis</button>
-          <button onClick={() => navigate("/token")}>VKEN</button><button onClick={() => navigate("/assinatura")}>Preços</button><a className="nav-instagram" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram</a><button onClick={() => navigate("/territorio")}>
-            Mercado
-          </button>
-          <button onClick={() => navigate("/imovcity")}>🎮 ImovCity</button>
-          <button
-            onClick={() => {
-              navigate("/")
-              setTimeout(
-                () =>
-                  document
-                    .querySelector("#sobre")
-                    ?.scrollIntoView({ behavior: "smooth" }),
-                50,
-              )
-            }}
+        <nav
+          id="menu-principal"
+          aria-label="Navegação principal"
+          className={`nav ${open ? "nav-open" : ""}`}
+        >
+          {NAV_ITEMS.map((item) => (
+            <button
+              type="button"
+              key={item.path}
+              aria-current={isActive(item.path) ? "page" : undefined}
+              onClick={() => go(item.path)}
+            >
+              {item.label}
+            </button>
+          ))}
+          <a
+            className="nav-instagram"
+            href="https://www.instagram.com/imov.ken/"
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => setOpen(false)}
           >
+            Instagram
+          </a>
+          <button type="button" onClick={goSobre}>
             Sobre
           </button>
+          <div className="nav-mobile-actions">
+            {user ? (
+              <>
+                <Button onClick={() => go("/painel")}>Painel</Button>
+                <Button variant="secondary" onClick={() => go("/territorio")}>
+                  Explorar o mapa
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setOpen(false)
+                    session.logout()
+                  }}
+                >
+                  Sair
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button onClick={() => go("/cadastro")}>Criar conta grátis</Button>
+                <Button variant="secondary" onClick={() => go("/entrar")}>
+                  Entrar
+                </Button>
+              </>
+            )}
+          </div>
         </nav>
         <div className="header-actions">
           {user ? (
@@ -217,19 +291,25 @@ export function Header({ app = false }: { app?: boolean }) {
               <Button variant="ghost" onClick={() => session.logout()}>
                 Sair
               </Button>
+              <Button variant="secondary" onClick={() => navigate("/territorio")}>
+                Explorar o mapa
+              </Button>
             </>
           ) : (
-            <Button variant="ghost" onClick={() => navigate("/entrar")}>
-              Entrar
-            </Button>
+            <>
+              <Button variant="ghost" onClick={() => navigate("/entrar")}>
+                Entrar
+              </Button>
+              <Button onClick={() => navigate("/cadastro")}>Criar conta grátis</Button>
+            </>
           )}
-          {!user && <Button onClick={() => navigate("/cadastro")}>Criar conta grátis</Button>}<Button onClick={() => navigate("/territorio")}>
-            Explorar plataforma
-          </Button>
         </div>
         <button
+          type="button"
           className="menu-button"
           aria-label={open ? "Fechar menu" : "Abrir menu"}
+          aria-expanded={open}
+          aria-controls="menu-principal"
           onClick={() => setOpen(!open)}
         >
           <Icon name={open ? "x" : "menu"} />
@@ -248,7 +328,7 @@ export function Eyebrow({
 }) {
   return (
     <div className={`eyebrow ${dark ? "eyebrow-dark" : ""}`}>
-      <span />
+      <span aria-hidden="true" />
       {children}
     </div>
   )
@@ -261,20 +341,21 @@ export function Footer() {
         <div className="footer-brand">
           <Logo tagline />
         </div>
-        <div className="footer-links">
+        <nav className="footer-links" aria-label="Links do rodapé">
           <div>
             <strong>PLATFORM</strong>
-            <button onClick={() => navigate("/assets")}>Product</button>
-            <button onClick={() => navigate("/intelligence")}>
+            <button type="button" onClick={() => navigate("/assets")}>Product</button>
+            <button type="button" onClick={() => navigate("/intelligence")}>
               Intelligence
             </button>
-            <button onClick={() => navigate("/tokenizacao")}>Tokenization</button>
-            <button onClick={() => navigate("/token")}>Token VKEN</button>
+            <button type="button" onClick={() => navigate("/tokenizacao")}>Tokenization</button>
+            <button type="button" onClick={() => navigate("/token")}>Token VKEN</button>
           </div>
           <div>
             <strong>COMPANY</strong>
             <a className="footer-link" href="/whitepaper-imovken.pdf" download>White Paper (PDF)</a>
             <button
+              type="button"
               onClick={() => {
                 navigate("/")
                 setTimeout(() => document.querySelector("#sobre")?.scrollIntoView({ behavior: "smooth" }), 50)
@@ -286,17 +367,17 @@ export function Footer() {
           </div>
           <div>
             <strong>FOLLOW</strong>
-            <a className="footer-instagram" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram @imov.ken</a><button onClick={() => navigate("/assinatura")}>Preços FREE x PRO</button><button disabled title="Em breve">LinkedIn</button>
-            <button disabled title="Em breve">X</button>
+            <a className="footer-instagram" href="https://www.instagram.com/imov.ken/" target="_blank" rel="noreferrer">Instagram @imov.ken</a><button type="button" onClick={() => navigate("/assinatura")}>Preços FREE x PRO</button><button type="button" disabled title="Em breve">LinkedIn</button>
+            <button type="button" disabled title="Em breve">X</button>
           </div>
-        </div>
+        </nav>
       </div>
       <div className="footer-bottom">
         <span>© 2026 IMOVKEN</span>
         <div>
-          <button onClick={() => navigate("/termos")}>Termos</button>
-          <button onClick={() => navigate("/privacidade")}>Privacidade</button>
-          <button onClick={() => navigate("/riscos")}>Aviso de riscos</button>
+          <button type="button" onClick={() => navigate("/termos")}>Termos</button>
+          <button type="button" onClick={() => navigate("/privacidade")}>Privacidade</button>
+          <button type="button" onClick={() => navigate("/riscos")}>Aviso de riscos</button>
         </div>
         <span>BUILT FOR REAL ASSETS</span>
       </div>
