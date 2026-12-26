@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button, Eyebrow, Footer, Header, navigate } from "../ui"
 
-/* ImovCity v2 — protótipo jogável da Imovken.
-   Cidade 3D procedural em canvas com visual estilo satélite/entardecer,
+/* ImovCity v3 — protótipo jogável da Imovken, vibe SimCity.
+   Cidade viva navegável (girar, mover/pan e zoom), ciclo dia/entardecer/
+   noite, zoneamento (residencial, comercial e verde) com ferramenta de
+   construção, população, empregos, felicidade e orçamento da prefeitura,
    tempo passando mês a mês, aluguéis fictícios, vacância, eventos,
    compra/venda/reforma, fotos do usuário (só no aparelho) e lotes
    adicionados pelo usuário (localStorage). TODOS os valores são dados
@@ -123,6 +125,20 @@ type Owned = {
   id: string; city: string; district: string; paid: number; value: number
   rent: number; heat: number; level: number; vacantMonths: number
 }
+type Zone = "residencial" | "comercial" | "verde"
+type Tool = "inspecionar" | Zone
+const ZONE_META: Record<Zone, { label: string; icon: string; color: string; cost: number; rentMult: number }> = {
+  residencial: { label: "Residencial", icon: "🏠", color: "#36d399", cost: 15000, rentMult: 1 },
+  comercial: { label: "Comercial", icon: "🏢", color: "#38bdf8", cost: 25000, rentMult: 1.35 },
+  verde: { label: "Verde / praça", icon: "🌳", color: "#84cc16", cost: 8000, rentMult: 0 },
+}
+/* zona padrao deterministica de cada lote (o jogador pode rezonear) */
+function defaultZone(b: Building): Zone {
+  if (b.userData) return "residencial"
+  if (b.seed < 0.13) return "verde"
+  if (b.heat >= 80 && b.seed > 0.5) return "comercial"
+  return "residencial"
+}
 
 function rng(seed: number) {
   let s = seed % 2147483647
@@ -201,6 +217,7 @@ const DEFAULT_CAM = { yaw: 0.7, pitch: 0.62, zoom: 1, cx: 52, cy: 39 }
 const INITIAL_BUDGET = 500000
 const LS_LOTS = "imovcity-user-lots-v2"
 const LS_PHOTOS = "imovcity-photos-v2"
+const LS_ZONES = "imovcity-zones-v3"
 function loadJSON<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : fallback } catch { return fallback }
 }
@@ -222,6 +239,13 @@ export default function ImovCityPage() {
   const [mission, setMission] = useState<boolean[]>([false, false, false])
   const [msg, setMsg] = useState("")
   const [form, setForm] = useState({ name: "", price: "", rent: "", heat: "70" })
+  const [zones, setZones] = useState<Record<string, Zone>>(() => loadJSON<Record<string, Zone>>(LS_ZONES, {}))
+  const [tool, setTool] = useState<Tool>("inspecionar")
+  const [panMode, setPanMode] = useState(false)
+  const [showZones, setShowZones] = useState(true)
+  const [dayPhase, setDayPhase] = useState(1) // 0 dia · 1 entardecer · 2 noite
+  const [autoDay, setAutoDay] = useState(true)
+  const phaseRef = useRef(1)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const cam = useRef({ ...DEFAULT_CAM })
   const polys = useRef<{ b: Building; minX: number; maxX: number; minY: number; maxY: number }[]>([])
@@ -254,6 +278,22 @@ export default function ImovCityPage() {
   useEffect(() => { setSelected(null); setMsg("") }, [cityId])
   useEffect(() => { try { localStorage.setItem(LS_LOTS, JSON.stringify(userLots)) } catch { /* aparelho sem espaço */ } }, [userLots])
   useEffect(() => { try { localStorage.setItem(LS_PHOTOS, JSON.stringify(photos)) } catch { /* foto grande demais p/ salvar; fica na sessão */ } }, [photos])
+  useEffect(() => { try { localStorage.setItem(LS_ZONES, JSON.stringify(zones)) } catch { /* aparelho sem espaço */ } }, [zones])
+  const zoneOf = (b: Building): Zone => zones[b.id] || defaultZone(b)
+  const cityStats = useMemo(() => {
+    let population = 0, jobs = 0, parks = 0, total = 0
+    for (const b of buildings) {
+      const z = zones[b.id] || defaultZone(b)
+      total++
+      if (z === "residencial") population += Math.round(b.h * (26 + b.heat * 0.55))
+      else if (z === "comercial") jobs += Math.round(b.h * (18 + b.heat * 0.4))
+      else parks++
+    }
+    const greenRatio = total ? parks / total : 0
+    const jobsRatio = population ? jobs / population : 0
+    const happiness = Math.round(clamp(42 + greenRatio * 160 + Math.min(jobsRatio, 0.6) * 55, 5, 99))
+    return { population, jobs, parks, total, happiness }
+  }, [buildings, zones])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -270,14 +310,37 @@ export default function ImovCityPage() {
       const pxW = Math.round(W * dpr), pxH = Math.round(H * dpr)
       if (canvas.width !== pxW || canvas.height !== pxH) { canvas.width = pxW; canvas.height = pxH }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      // céu de entardecer + sol baixo
+      // ciclo dia / entardecer / noite (fase 0..2, interpola)
+      const phase = phaseRef.current
+      const skyStops: [string, string, string, string][] = [
+        ["#7ec8e3", "#a8d8ea", "#d9eef5", "#b8d4c8"],
+        ["#1b2a52", "#4a3560", "#a85a44", "#2a1e33"],
+        ["#050914", "#0b1226", "#14213d", "#0a0f1e"],
+      ]
+      const pi = Math.min(1, Math.floor(phase)), pf = phase - pi
+      const lerpColor = (a: string, b: string, t: number) => {
+        const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16))
+        const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16))
+        return `rgb(${pa.map((v, k) => Math.round(v + (pb[k] - v) * t)).join(",")})`
+      }
       const sky = ctx.createLinearGradient(0, 0, 0, H)
-      sky.addColorStop(0, "#1b2a52"); sky.addColorStop(0.45, "#4a3560")
-      sky.addColorStop(0.72, "#a85a44"); sky.addColorStop(1, "#2a1e33")
+      ;[0, 0.45, 0.72, 1].forEach((stop, i) => sky.addColorStop(stop, lerpColor(skyStops[pi][i], skyStops[pi + 1][i], pf)))
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H)
-      const sun = ctx.createRadialGradient(W * 0.82, H * 0.3, 4, W * 0.82, H * 0.3, H * 0.55)
-      sun.addColorStop(0, "rgba(255,190,110,.85)"); sun.addColorStop(0.25, "rgba(249,115,22,.35)"); sun.addColorStop(1, "rgba(249,115,22,0)")
+      const sunAlpha = phase < 1 ? 0.55 + phase * 0.3 : Math.max(0, 0.85 - (phase - 1) * 1.1)
+      const sun = ctx.createRadialGradient(W * 0.82, H * (0.18 + phase * 0.14), 4, W * 0.82, H * (0.18 + phase * 0.14), H * 0.55)
+      sun.addColorStop(0, `rgba(255,${phase < 1 ? 230 : 190},110,${sunAlpha})`)
+      sun.addColorStop(0.25, `rgba(249,115,22,${sunAlpha * 0.4})`); sun.addColorStop(1, "rgba(249,115,22,0)")
       ctx.fillStyle = sun; ctx.fillRect(0, 0, W, H)
+      if (phase > 1.25) { // estrelas + lua
+        const starRand = rng(987654)
+        ctx.fillStyle = `rgba(255,255,255,${(phase - 1.25) * 1.1})`
+        for (let i = 0; i < 90; i++) ctx.fillRect(starRand() * W, starRand() * H * 0.45, 1.6, 1.6)
+        ctx.beginPath(); ctx.arc(W * 0.12, H * 0.14, 15, 0, Math.PI * 2)
+        ctx.fillStyle = "#f5f3ce"; ctx.fill()
+        ctx.beginPath(); ctx.arc(W * 0.12 + 7, H * 0.14 - 4, 12, 0, Math.PI * 2)
+        ctx.fillStyle = lerpColor(skyStops[pi][0], skyStops[pi + 1][0], pf); ctx.fill()
+      }
+      const night = clamp((phase - 0.7) / 1.1, 0, 1) // 0 dia claro -> 1 noite
       const { yaw, pitch, zoom, cx, cy } = cam.current
       const scale = (Math.min(W, H) / 95) * zoom
       const cosY = Math.cos(yaw), sinY = Math.sin(yaw), sinP = Math.sin(pitch)
@@ -294,8 +357,8 @@ export default function ImovCityPage() {
         ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath()
         ctx.fillStyle = fill; ctx.fill()
       }
-      // solo: base terra/vegetação escura de satélite ao entardecer
-      poly(groundPts, "#2e3d2c")
+      // solo: base terra/vegetação de satélite (clareia de dia, escurece à noite)
+      poly(groundPts, lerpColor("#4a6b45", "#1c2b22", clamp(phase / 2, 0, 1)))
       for (const p of groundTexture.patches) {
         const c = proj(p.x, p.y, 0)
         if (c[0] < -60 || c[0] > W + 60 || c[1] < -40 || c[1] > H + 40) continue
@@ -358,7 +421,8 @@ export default function ImovCityPage() {
       for (const b of sorted) {
         const own = ownedById.get(b.id)
         const lvl = own?.level ?? 0
-        const bh = b.h * (1 + lvl * 0.07)
+        const zone = zones[b.id] || defaultZone(b)
+        const bh = zone === "verde" ? 0.12 : b.h * (1 + lvl * 0.07) * (zone === "comercial" ? 1.25 : 1)
         const corners: [number, number][] = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.d], [b.x, b.y + b.d]]
         const top = corners.map(([x, y]) => proj(x, y, bh))
         const base = corners.map(([x, y]) => proj(x, y, 0))
@@ -372,7 +436,12 @@ export default function ImovCityPage() {
         const sh = corners.map(([x, y]) => proj(x + bh * 0.55, y + bh * 0.3, 0))
         poly(sh.map((p) => [p[0], p[1]] as [number, number]), "rgba(24,20,34,.42)")
         const isSel = selected?.id === b.id
-        const colors = buildingColors.get(b.id)
+        const baseColors = buildingColors.get(b.id)
+        const colors: [string, string, string] | undefined = zone === "verde"
+          ? ["#3f7a3a", "#2e5c2c", "#4c8a44"]
+          : zone === "comercial"
+            ? ["#2b4a6b", "#1d3550", "#3d6a94"]
+            : baseColors
         for (let f = 0; f < 4; f++) {
           const g = (f + 1) % 4
           ctx.beginPath()
@@ -391,9 +460,11 @@ export default function ImovCityPage() {
               const tx = top[f][0] + (top[g][0] - top[f][0]) * u
               const ty = top[f][1] + (top[g][1] - top[f][1]) * u
               const wx = bx + (tx - bx) * v, wy = by + (ty - by) * v
-              const litWin = rng(hash(b.id) + fl * 31 + colI * 7 + f * 101)() > 0.45
+              const litWin = rng(hash(b.id) + fl * 31 + colI * 7 + f * 101)() > 0.85 - night * 0.55
               const ws = Math.max(1.3, scale * 0.34)
-              ctx.fillStyle = litWin ? "rgba(255,205,120,.95)" : "rgba(28,38,56,.85)"
+              ctx.fillStyle = litWin
+                ? `rgba(255,205,120,${0.25 + night * 0.75})`
+                : `rgba(28,38,56,${0.45 + night * 0.4})`
               ctx.fillRect(wx - ws / 2, wy - ws / 2, ws, ws * 1.25)
             }
           }
@@ -403,6 +474,19 @@ export default function ImovCityPage() {
         const cxp = top.reduce((s, p) => s + p[0], 0) / 4, cyp = top.reduce((s, p) => s + p[1], 0) / 4
         const rs = Math.max(2, scale * 0.8)
         ctx.fillStyle = "rgba(60,64,72,.9)"; ctx.fillRect(cxp - rs / 2, cyp - rs / 2, rs, rs * 0.7)
+        if (showZones && !isSel) { // contorno da zona (legenda SimCity)
+          ctx.beginPath(); base.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath()
+          ctx.strokeStyle = ZONE_META[zone].color + "99"; ctx.lineWidth = 1.4; ctx.stroke()
+        }
+        if (zone === "verde") { // arvores da praca
+          const treeRand = rng(hash(b.id + "praca"))
+          for (let ti = 0; ti < 7; ti++) {
+            const tp = proj(b.x + treeRand() * b.w, b.y + treeRand() * b.d, 0)
+            const tr = Math.max(2, scale * (0.5 + treeRand() * 0.5))
+            ctx.beginPath(); ctx.arc(tp[0], tp[1] - tr * 0.6, tr, 0, Math.PI * 2)
+            ctx.fillStyle = ti % 2 ? "#3f6b3a" : "#54804a"; ctx.fill()
+          }
+        }
         if (own || isSel || b.userData) {
           ctx.beginPath(); top.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath()
           ctx.strokeStyle = isSel ? "#f97316" : b.userData ? "#2dd4bf" : "#facc15"; ctx.lineWidth = 2; ctx.stroke()
@@ -440,6 +524,7 @@ export default function ImovCityPage() {
     const loop = (t: number) => {
       raf = 0
       if (!visible || document.hidden) return
+      if (autoDayRef.current) phaseRef.current = (phaseRef.current + 0.0016) % 2.999
       const v = velocity.current
       if (!drag.current && (Math.abs(v.yaw) > 0.00002 || Math.abs(v.pitch) > 0.00002)) {
         cam.current.yaw += v.yaw * 16.7
@@ -468,14 +553,33 @@ export default function ImovCityPage() {
       document.removeEventListener("visibilitychange", onVisibility)
       if (drawRef.current === schedule) drawRef.current = () => {}
     }
-  }, [buildings, buildingColors, city, selected, ownedById, groundTexture])
+  }, [buildings, buildingColors, city, selected, ownedById, groundTexture, zones, showZones])
 
   const pick = (mx: number, my: number) => {
     for (let i = polys.current.length - 1; i >= 0; i--) {
       const { b, minX, maxX, minY, maxY } = polys.current[i]
-      if (mx >= minX && mx <= maxX && my >= minY && my <= maxY) { setSelected(b); return }
+      if (mx >= minX && mx <= maxX && my >= minY && my <= maxY) {
+        setSelected(b)
+        if (tool !== "inspecionar") rezone(b, tool)
+        return
+      }
     }
     setSelected(null)
+  }
+  const rezone = (b: Building, zone: Zone) => {
+    const current = zoneOf(b)
+    if (current === zone) { setMsg(`Esse lote já é ${ZONE_META[zone].label.toLowerCase()} no jogo.`); return }
+    const cost = ZONE_META[zone].cost
+    if (cost > budget) { setMsg(`Zonear p/ ${ZONE_META[zone].label} custa ${fmt(cost)} fictícios e o caixa não cobre.`); return }
+    setBudget(budget - cost)
+    setZones({ ...zones, [b.id]: zone })
+    if (ownedById.has(b.id)) {
+      setOwned(owned.map((o) => o.id === b.id
+        ? { ...o, rent: Math.round(rentFor(o.value, o.heat) * ZONE_META[zone].rentMult / 10) * 10 }
+        : o))
+    }
+    setMsg(`${ZONE_META[zone].icon} Lote em ${b.district.name} zoneado p/ ${ZONE_META[zone].label} por ${fmt(cost)} fictícios (simulação).`)
+    pushEvents([`${ZONE_META[zone].icon} Zoneou lote em ${b.district.name} p/ ${ZONE_META[zone].label} (${fmt(cost)} fictícios).`])
   }
   const zoomBy = (factor: number) => { cam.current.zoom = clamp(cam.current.zoom * factor, 0.5, 2.8); invalidate() }
   const resetCamera = () => { cam.current = { ...DEFAULT_CAM }; velocity.current = { yaw: 0, pitch: 0 }; invalidate() }
@@ -544,8 +648,11 @@ export default function ImovCityPage() {
         else if (roll > 0.96) { const bonus = Math.round(o.rent * 0.3 / 10) * 10; income += bonus; log.push(`🎉 ${MONTHS[m]}/${y}: bairro ${o.district} esquentou — bônus simulado de ${fmt(bonus)}.`)}
         return { ...o, value, vacantMonths }
       })
-      cash += income - expenses
+      const tax = Math.round(cityStats.population * 0.32)
+      const upkeep = cityStats.parks * 350
+      cash += income - expenses + tax - upkeep
       rentTotal += income
+      if (n === 1) log.push(`🏛️ ${MONTHS[m]}/${y}: prefeitura (simulação) arrecadou ${fmt(tax)} de impostos fictícios e gastou ${fmt(upkeep)} mantendo ${cityStats.parks} praças.`)
       if (n === 1) log.push(income > 0
         ? `💰 ${MONTHS[m]}/${y}: aluguéis fictícios de ${fmt(income)} entraram no caixa${expenses ? ` (−${fmt(expenses)} de custos)` : ""}.`
         : `📅 ${MONTHS[m]}/${y}: nenhum aluguel entrou (sem lote ocupado).`)
@@ -558,6 +665,8 @@ export default function ImovCityPage() {
       ? `${MONTHS[m]}/${y}: caixa fictício em ${fmt(cash)}. Aluguéis e eventos são simulação educativa — no real, vacância e custos variam.`
       : `${MONTHS[m]}/${y}: compre um lote p/ começar a receber aluguel fictício todo mês.`)
   }
+  const autoDayRef = useRef(autoDay)
+  autoDayRef.current = autoDay
   const advanceRef = useRef(advanceMonths)
   advanceRef.current = advanceMonths
   useEffect(() => {
@@ -639,6 +748,8 @@ export default function ImovCityPage() {
     { label: "Ter 3 lotes ao mesmo tempo", done: owned.length >= 3 },
     { label: "Subir foto ou adicionar seu lote", done: Object.keys(photos).length > 0 || userLots.length > 0 },
     { label: "Patrimônio simulado acima de R$ 580 mil", done: patrimony > 580000 },
+    { label: "Zonear 3 lotes (🏠/🏢/🌳)", done: Object.keys(zones).length >= 3 },
+    { label: "Felicidade da cidade acima de 70%", done: cityStats.happiness > 70 },
   ]
   const gameDone = gameMissions.filter((m) => m.done).length
 
@@ -659,14 +770,14 @@ export default function ImovCityPage() {
       <div className="dark-shell">
         <Header />
         <section style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 18px 8px" }}>
-          <Eyebrow dark>IMOVCITY V2 · PROTÓTIPO JOGÁVEL</Eyebrow>
+          <Eyebrow dark>IMOVCITY V3 · PROTÓTIPO JOGÁVEL</Eyebrow>
           <h1 style={{ color: "#fff", fontSize: "clamp(30px,5vw,52px)", margin: "8px 0" }}>
             Sua cidade, <span style={{ color: "#2dd4bf" }}>jogável.</span>
           </h1>
           <p style={{ color: "#bcd7ea", maxWidth: 780 }}>
-            Cidade estilo satélite ao entardecer, tempo passando mês a mês: compre lotes, receba
-            aluguéis fictícios, enfrente vacância, reforme prédios, suba fotos dos seus imóveis e
-            adicione seu próprio bairro ao jogo.
+            Cidade viva estilo SimCity: zoneie residencial, comercial e verde, construa, veja a
+            população crescer com o ciclo dia e noite, cuide do orçamento da prefeitura, compre
+            lotes, receba aluguéis fictícios, suba fotos e adicione seu próprio bairro ao jogo.
           </p>
           <p style={{ color: "#facc15", fontWeight: 600 }}>
             ⚠️ Dados de exemplo / simulação educativa. Valores fictícios, sem promessa de retorno ou liquidez.
@@ -680,6 +791,37 @@ export default function ImovCityPage() {
             ))}
           </div>
           <p style={{ color: "#8fb8d4", margin: "0 0 10px" }}>{city.tagline} Seu bairro não tá no jogo? Adicione ele no formulário aqui do lado 📌</p>
+        </section>
+
+        <section style={{ maxWidth: 1180, margin: "0 auto", padding: "0 18px 12px" }}>
+          <div style={{ ...card, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }} role="toolbar" aria-label="Ferramentas da cidade">
+            <b style={{ marginRight: 2 }}>🛠️ Ferramentas:</b>
+            {([["inspecionar", "👆 Inspecionar"], ["residencial", "🏠 Residencial"], ["comercial", "🏢 Comercial"], ["verde", "🌳 Verde"]] as [Tool, string][]).map(([t, label]) => (
+              <button key={t} aria-pressed={tool === t} onClick={() => setTool(t)}
+                style={{ ...(tool === t ? btn : ghost), minHeight: 44 }}>
+                {label}{t !== "inspecionar" ? ` · ${fmt(ZONE_META[t as Zone].cost)}` : ""}
+              </button>
+            ))}
+            <span style={{ flexBasis: "100%", height: 0 }} />
+            <button style={{ ...(panMode ? btn : ghost), minHeight: 44 }} aria-pressed={panMode} onClick={() => setPanMode(!panMode)}>
+              {panMode ? "✋ Movendo a cidade" : "🔄 Girando a cidade"}
+            </button>
+            <button style={{ ...ghost, minHeight: 44 }} aria-pressed={showZones} onClick={() => setShowZones(!showZones)}>
+              {showZones ? "🗺️ Zonas visíveis" : "🗺️ Mostrar zonas"}
+            </button>
+            <button style={{ ...ghost, minHeight: 44 }}
+              onClick={() => { const next = (Math.round(phaseRef.current) + 1) % 3; phaseRef.current = next; setDayPhase(next); setAutoDay(false) }}>
+              {dayPhase === 0 ? "☀️ Dia" : dayPhase === 1 ? "🌇 Entardecer" : "🌙 Noite"} — trocar
+            </button>
+            <button style={{ ...(autoDay ? btn : ghost), minHeight: 44 }} aria-pressed={autoDay} onClick={() => setAutoDay(!autoDay)}>
+              {autoDay ? "⏳ Ciclo dia/noite ligado" : "⏳ Ligar ciclo dia/noite"}
+            </button>
+            <span style={{ color: "#8fb8d4", fontSize: 13 }}>
+              {tool === "inspecionar"
+                ? "Toque num prédio p/ ficha. Escolha uma zona e toque nos lotes p/ construir/transformar."
+                : `Ferramenta ${ZONE_META[tool as Zone].label} ativa: toque num lote p/ zonear (custa ${fmt(ZONE_META[tool as Zone].cost)} fictícios).`}
+            </span>
+          </div>
         </section>
 
         <section style={{ maxWidth: 1180, margin: "0 auto", padding: "0 18px", display: "grid", gridTemplateColumns: "minmax(0,1fr) 340px", gap: 16 }} className="imovcity-grid">
@@ -720,8 +862,14 @@ export default function ImovCityPage() {
                 const now = performance.now()
                 const dt = Math.max(1, now - drag.current.t)
                 const dYaw = dx * 0.008, dPitch = dy * 0.005
-                cam.current.yaw += dYaw
-                cam.current.pitch = clamp(cam.current.pitch + dPitch, 0.25, 1.15)
+                if (panMode) {
+                  const s = 26 / cam.current.zoom
+                  cam.current.cx = clamp(cam.current.cx - dx / s, -10, 150)
+                  cam.current.cy = clamp(cam.current.cy - dy / s, -10, 95)
+                } else {
+                  cam.current.yaw += dYaw
+                  cam.current.pitch = clamp(cam.current.pitch + dPitch, 0.25, 1.15)
+                }
                 velocity.current.yaw = clamp(velocity.current.yaw * 0.6 + (dYaw / dt) * 0.4, -0.012, 0.012)
                 velocity.current.pitch = clamp(velocity.current.pitch * 0.6 + (dPitch / dt) * 0.4, -0.008, 0.008)
                 drag.current.x = e.clientX; drag.current.y = e.clientY; drag.current.t = now
@@ -782,7 +930,10 @@ export default function ImovCityPage() {
               ✋ Arraste p/ girar · 🔍 roda ou pinça p/ zoom · 👆 toque num prédio p/ ficha
             </div>
             <div style={{ position: "absolute", left: 12, top: 12, ...card, padding: "8px 12px", fontSize: 13, pointerEvents: "none" }}>
-              🌇 {city.name}/{city.uf} · satélite simulado · {MONTHS[month]}/{year}
+              🏙️ {city.name}/{city.uf} · cidade simulada · {MONTHS[month]}/{year}
+              <div style={{ color: "#bcd7ea", marginTop: 3 }}>
+                👥 {cityStats.population.toLocaleString("pt-BR")} hab. · 💼 {cityStats.jobs.toLocaleString("pt-BR")} empregos · 😊 {cityStats.happiness}% · 🌳 {cityStats.parks} praças
+              </div>
               <div style={{ marginTop: 6, height: 8, borderRadius: 99, background: "linear-gradient(90deg,#3b5af6,#14b8a6,#36d399,#facc15,#f97316)" }} />
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, color: "#8fb8d4" }}><span>frio</span><span>calor simulado</span><span>quente</span></div>
             </div>
@@ -856,6 +1007,17 @@ export default function ImovCityPage() {
                     <span style={badge}>SIMULAÇÃO · valores fictícios</span>
                     {selected.userData && <span style={userBadge}>📌 DADO DO USUÁRIO</span>}
                     {selectedOwned && <span style={userBadge}>🏠 SEU LOTE{selectedOwned.level > 0 ? ` · REFORMA NV.${selectedOwned.level}` : ""}</span>}
+                    <span style={{ ...badge, background: "rgba(56,189,248,.14)", color: ZONE_META[zoneOf(selected)].color, border: `1px solid ${ZONE_META[zoneOf(selected)].color}` }}>
+                      {ZONE_META[zoneOf(selected)].icon} ZONA {ZONE_META[zoneOf(selected)].label.toUpperCase()}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }} aria-label="Rezonear este lote">
+                    {(Object.keys(ZONE_META) as Zone[]).map((z) => (
+                      <button key={z} style={{ ...ghost, minHeight: 44, opacity: zoneOf(selected) === z ? 0.5 : 1 }}
+                        disabled={zoneOf(selected) === z} onClick={() => rezone(selected, z)}>
+                        {ZONE_META[z].icon} {ZONE_META[z].label} · {fmt(ZONE_META[z].cost)}
+                      </button>
+                    ))}
                   </div>
                   {photos[selected.id] ? (
                     <figure style={{ margin: "12px 0 0" }}>
@@ -1035,8 +1197,8 @@ export default function ImovCityPage() {
 
         <section style={{ maxWidth: 1180, margin: "0 auto", padding: "22px 18px 40px", color: "#8fb8d4" }}>
           <p>
-            Protótipo v2: cidade procedural estilo satélite inspirada nos bairros reais, não é réplica fiel das ruas.
-            Calor, oferta, preços, aluguéis, vacância e valorização são <b>dados de exemplo simulados</b> para ensinar
+            Protótipo v3: cidade procedural inspirada nos bairros reais, não é réplica fiel das ruas.
+            Zoneamento, população, empregos, felicidade, impostos, calor, oferta, preços, aluguéis, vacância e valorização são <b>dados de exemplo simulados</b> para ensinar
             a leitura de território — não são recomendação de investimento e não prometem retorno ou liquidez.
             Fotos e lotes adicionados por você ficam <b>só neste aparelho</b> (navegador), sem envio para servidor.
           </p>
