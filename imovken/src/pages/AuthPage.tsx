@@ -7,6 +7,7 @@ import { LEGAL_VERSIONS } from "../legal/documents"
 export default function AuthPage({ mode }: { mode: "entrar" | "cadastro" }) {
   const params = new URLSearchParams(window.location.search)
   const initialRole = Object.keys(ROLE_LABELS).includes(params.get("perfil") || "") ? params.get("perfil")! : "entusiasta"
+  const ref = params.get("ref") || ""
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -20,10 +21,13 @@ export default function AuthPage({ mode }: { mode: "entrar" | "cadastro" }) {
     e.preventDefault()
     setBusy(true); setError("")
     try {
-      const body = signup ? { name, email, password, role, age18: true, accept: LEGAL_VERSIONS } : { email, password }
+      const cleanEmail = email.trim().toLowerCase()
+      const body = signup
+        ? { name: name.trim(), email: cleanEmail, password, role, age18: true, accept: LEGAL_VERSIONS, ...(ref ? { ref } : {}) }
+        : { email: cleanEmail, password }
       const d = await api<{ user: any }>(`/api/auth/${signup ? "register" : "login"}`, { method: "POST", body: JSON.stringify(body) })
       session.set(d.user)
-      navigate("/territorio")
+      navigate(signup ? "/token" : "/territorio")
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -38,6 +42,7 @@ export default function AuthPage({ mode }: { mode: "entrar" | "cadastro" }) {
         <form className="auth-card" onSubmit={submit}>
           <Eyebrow>{signup ? "CRIAR CONTA" : "ACESSO"}</Eyebrow>
           <h1>{signup ? "Comece na IMOVKEN" : "Entrar na IMOVKEN"}</h1>
+          {signup && ref && <p className="auth-note" style={{ fontSize: 14 }}>Você chegou por convite: ao criar a conta, você e quem convidou ganham <b>50 pontos VKEN</b> de utilidade na plataforma.</p>}
           {signup && (
             <label>Nome<input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} autoComplete="name" /></label>
           )}
@@ -51,8 +56,18 @@ export default function AuthPage({ mode }: { mode: "entrar" | "cadastro" }) {
             </label>
           )}
           {signup && <AcceptBox checked={accepted} onChange={setAccepted} />}
-          {error && <div className="form-error">{error}</div>}
-          <button className="btn btn-primary" disabled={busy || (signup && !accepted)} type="submit"><span>{busy ? "Aguarde..." : signup ? "Criar conta" : "Entrar"}</span></button>
+          {error && (
+            <div className="form-error">
+              {error}
+              {!signup && <>{" "}<button type="button" className="link-btn" onClick={() => navigate("/esqueci-senha")}>Esqueci minha senha</button></>}
+            </div>
+          )}
+          <button className="btn btn-primary" disabled={busy || (signup && !accepted)} type="submit"><span>{busy ? "Aguarde..." : signup ? "Criar conta e ganhar 100 pontos VKEN" : "Entrar"}</span></button>
+          {!signup && (
+            <p className="auth-switch">
+              <button type="button" onClick={() => navigate("/esqueci-senha")}>Esqueci minha senha</button>
+            </p>
+          )}
           <p className="auth-switch">
             {signup ? "Já tem conta?" : "Ainda não tem conta?"}{" "}
             <button type="button" onClick={() => navigate(signup ? "/entrar" : "/cadastro")}>{signup ? "Entrar" : "Criar conta"}</button>

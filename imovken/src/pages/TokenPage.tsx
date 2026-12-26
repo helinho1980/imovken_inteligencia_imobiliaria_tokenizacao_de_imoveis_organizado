@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { AppShell, Button, Icon, navigate } from "../ui"
+import RewardsPanel from "./RewardsPanel"
 
 const ADDRESS = (import.meta.env.VITE_VKEN_ADDRESS as string | undefined)?.trim() || ""
 const valid = /^0x[0-9a-fA-F]{40}$/.test(ADDRESS)
@@ -62,6 +63,7 @@ export default function TokenPage() {
         </div>
 
         <div className="token-grid">
+          <RewardsPanel />
           <article>
             <span>CONTRATO</span>
             <h3>Ethereum · ERC-20</h3>
