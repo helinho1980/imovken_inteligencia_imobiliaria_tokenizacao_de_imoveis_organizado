@@ -1,9 +1,12 @@
+# API da Imovken no Render. rootDir aponta para a pasta imovken/ do repo
+# (sem isso o deploy buildava a raiz errada e a API ficava desatualizada).
 services:
   - type: web
     name: imovken-api
     runtime: node
     region: virginia
     plan: free
+    rootDir: imovken
     buildCommand: corepack enable && pnpm install --frozen-lockfile --prod
     startCommand: node server/index.ts
     healthCheckPath: /api/health
@@ -14,3 +17,16 @@ services:
         value: production
       - key: DB_PATH
         value: /tmp/imovken.db
+      # Segredos: preencher no painel do Render (nunca no repo/chat)
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: STRIPE_PRICE_ID
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
