@@ -16,14 +16,22 @@ function layout(title: string, bodyHtml: string, cta?: { label: string; path: st
 }
 
 async function sendOne(row: { id: number; to_email: string; subject: string; html: string }) {
+  const brevoKey = process.env.BREVO_API_KEY
   const key = process.env.RESEND_API_KEY
-  if (!key) return
+  if (!brevoKey && !key) return
   try {
-    const r = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: FROM, to: [row.to_email], subject: row.subject, html: row.html }),
-    })
+    const senderEmail = (FROM.match(/<([^>]+)>/)?.[1] || "nao-responder@imovken.com.br")
+    const r = brevoKey
+      ? await fetch("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: { "api-key": brevoKey, "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ sender: { name: "IMOVKEN", email: senderEmail }, to: [{ email: row.to_email }], subject: row.subject, htmlContent: row.html }),
+        })
+      : await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
+          body: JSON.stringify({ from: FROM, to: [row.to_email], subject: row.subject, html: row.html }),
+        })
     if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`)
     db.prepare("UPDATE email_outbox SET status='enviado', sent_at=CURRENT_TIMESTAMP, attempts=attempts+1, last_error=NULL WHERE id=?").run(row.id)
   } catch (e: any) {
@@ -38,7 +46,7 @@ export function queueEmail(to: string, subject: string, title: string, bodyHtml:
 }
 
 export async function flushOutbox() {
-  if (!process.env.RESEND_API_KEY) return { sent: 0, pending: (db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='pendente'").get() as any).n }
+  if (!process.env.RESEND_API_KEY && !process.env.BREVO_API_KEY) return { sent: 0, pending: (db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='pendente'").get() as any).n }
   const rows = db.prepare("SELECT id,to_email,subject,html FROM email_outbox WHERE status='pendente' AND attempts<5 ORDER BY id LIMIT 20").all() as any[]
   for (const r of rows) await sendOne(r)
   return { sent: rows.length, pending: (db.prepare("SELECT COUNT(*) n FROM email_outbox WHERE status='pendente'").get() as any).n }

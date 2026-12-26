@@ -13,6 +13,8 @@ import { registerMarket } from "./market.ts"
 import { registerPayments } from "./payments.ts"
 import { registerCertificates } from "./certificates.ts"
 import { mail } from "./mail.ts"; import { registerSubscription } from "./subscription.ts";
+import { registerAuthRecovery } from "./auth-recovery.ts"
+import { registerRewards, applyReferral, award } from "./rewards.ts"
 import { LEGAL_VERSIONS, recordConsents, pendingDocs } from "./legal.ts"
 
 const isProd = process.env.NODE_ENV === "production"
@@ -76,7 +78,7 @@ app.get("/api/health", async () => ({ ok: true }))
 const ROLES = ["entusiasta", "corretor", "investidor", "proprietario", "incorporador", "instituicao"] as const
 const creds = z.object({ email: z.string().email().max(160), password: z.string().min(8).max(200) })
 app.post("/api/auth/register", async (req, reply) => {
-  const p = creds.extend({ name: z.string().min(2).max(120), role: z.enum(ROLES).default("entusiasta"), age18: z.literal(true), accept: z.record(z.string()) }).safeParse(req.body)
+  const p = creds.extend({ name: z.string().min(2).max(120), role: z.enum(ROLES).default("entusiasta"), age18: z.literal(true), accept: z.record(z.string()), ref: z.string().max(20).optional() }).safeParse(req.body)
   if (!p.success) return bad(reply, "Dados inválidos. A senha precisa ter 8+ caracteres.")
   for (const [doc, v] of Object.entries(LEGAL_VERSIONS)) {
     if (p.data.accept[doc] !== v) return bad(reply, "É necessário aceitar os Termos, a Política de Privacidade, o Contrato de Adesão e o Aviso de Riscos.")
@@ -86,6 +88,8 @@ app.post("/api/auth/register", async (req, reply) => {
   const r = db.prepare("INSERT INTO users (email, name, password_hash, role) VALUES (?,?,?,?)")
     .run(email, p.data.name, hash(p.data.password), p.data.role)
   recordConsents(Number(r.lastInsertRowid), req.ip, String(req.headers["user-agent"] ?? ""))
+  award(Number(r.lastInsertRowid), 100, "Boas-vindas à Imovken", `mission:boas_vindas:${Number(r.lastInsertRowid)}`)
+  applyReferral(Number(r.lastInsertRowid), p.data.ref)
   mail.welcome(email, p.data.name)
   startSession(reply, Number(r.lastInsertRowid))
   return { user: { name: p.data.name, email, role: p.data.role, needsAcceptance: [] } }
@@ -189,6 +193,7 @@ registerData(app)
 registerMarket(app, { currentUser, bad })
 registerPayments(app, { currentUser, bad })
 registerCertificates(app, { currentUser, bad }); registerSubscription(app, { currentUser, bad });
+registerAuthRecovery(app, { hash, bad }); registerRewards(app, { currentUser, bad });
 
 // ---------- frontend (produção) ----------
 const dist = resolve("dist")

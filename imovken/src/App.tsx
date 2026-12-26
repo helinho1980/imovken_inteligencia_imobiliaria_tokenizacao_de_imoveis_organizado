@@ -4,6 +4,7 @@ import { AppShell, Button, Eyebrow, Footer, Header, Icon, Logo, navigate, type I
 import TerritoryPage from "./pages/TerritoryPage"
 import ImovCityPage from "./pages/ImovCityPage"
 import AuthPage from "./pages/AuthPage"
+import ForgotPasswordPage from "./pages/ForgotPasswordPage"
 import ProfilePage, { PROFILES } from "./pages/ProfilePage"
 import TokenizationPage from "./pages/TokenizationPage"
 import TokenPage from "./pages/TokenPage"
@@ -1257,6 +1258,8 @@ function AppRoutes() {
   if (["/termos", "/privacidade", "/contrato-adesao", "/riscos"].includes(path)) return <LegalPage docId={legalPathToId(path)} />
   if (path === "/entrar") return <AuthPage mode="entrar" />; if (path === "/assinatura" || path === "/precos") return <SubscribePage />;
   if (path === "/cadastro") return <AuthPage mode="cadastro" />
+  if (path === "/esqueci-senha") return <ForgotPasswordPage mode="pedir" />
+  if (path === "/redefinir-senha") return <ForgotPasswordPage mode="redefinir" />
   if (path.startsWith("/perfil/")) return <ProfilePage slug={decodeURIComponent(path.split("/").pop() || "")} />
   if (path.startsWith("/asset/"))
     return <AssetDetail id={decodeURIComponent(path.split("/").pop() || "")} />
