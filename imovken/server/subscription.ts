@@ -18,7 +18,7 @@ const appUrl = () => (process.env.APP_URL || "https://www.imovken.com.br").repla
 export const subscriptionEnabled = () => Boolean(secretKey() && priceId());
 
 function row(userId: number): Row | undefined { return db.prepare("SELECT plan, status, current_period_end, stripe_customer_id FROM subscriptions WHERE user_id = ?").get(userId) as Row | undefined; }
-export function isPremium(userId: number | null | undefined) { if (!userId) return false; const r = row(userId); return Boolean(r && r.plan === "pro" && ACTIVE.has(r.status || "")); }
+export function isPremium(userId: number | null | undefined) { if (!userId) return false; const r = row(userId); if (!r || r.plan !== "pro" || !ACTIVE.has(r.status || "")) return false; if (r.status === "trialing" && r.current_period_end && new Date(r.current_period_end) < new Date()) return false; return true; }
 
 async function stripe(path: string, params: Record<string, string>) {
   const res = await fetch(`https://api.stripe.com/v1/${path}`, { method: "POST", headers: { Authorization: `Bearer ${secretKey()}`, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params) });
