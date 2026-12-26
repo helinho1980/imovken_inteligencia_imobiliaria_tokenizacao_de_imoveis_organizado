@@ -2,15 +2,38 @@ import { useSyncExternalStore } from "react"
 
 export type User = { name: string; email: string; role?: string; needsAcceptance?: string[] } | null
 
+// Mensagens claras em pt-BR + uma nova tentativa automática quando o servidor
+// está acordando (502/503/504 ou falha de rede): era isso que aparecia como
+// "Erro inesperado" no login.
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+function friendlyError(status: number, serverMsg?: string) {
+  if (serverMsg) return serverMsg
+  if (status === 401) return "E-mail ou senha inválidos. Confira e tente de novo, ou use \"Esqueci minha senha\"."
+  if (status === 409) return "Este e-mail já tem conta. Tente entrar ou recuperar a senha."
+  if (status === 429) return "Muitas tentativas seguidas. Aguarde um minuto e tente de novo."
+  if (status >= 500) return "Nosso servidor está acordando ou indisponível agora. Aguarde uns 30 segundos e tente de novo — sua conta não foi afetada."
+  return "Não foi possível concluir agora. Confira os dados e tente de novo."
+}
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: "same-origin",
-    headers: init?.body ? { "content-type": "application/json" } : undefined,
-    ...init,
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as any).error || "Erro inesperado. Tente novamente.")
-  return data as T
+  let lastError: Error | null = null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(path, {
+        credentials: "same-origin",
+        headers: init?.body ? { "content-type": "application/json" } : undefined,
+        ...init,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) return data as T
+      lastError = new Error(friendlyError(res.status, (data as any).error))
+      if (![502, 503, 504].includes(res.status)) throw lastError
+    } catch (e: any) {
+      if (e === lastError) throw e
+      lastError = new Error("Sem conexão com o servidor da IMOVKEN. Confira sua internet, aguarde uns segundos e tente de novo.")
+    }
+    if (attempt === 0) await sleep(3500)
+  }
+  throw lastError
 }
 
 // ---- sessão (estado global simples, compartilhado entre componentes) ----
