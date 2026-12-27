@@ -769,7 +769,7 @@ export default function ImovCityPage() {
     <main>
       <div className="dark-shell">
         <Header />
-        <section style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 18px 8px" }}>
+        <section style={{ maxWidth: 1320, margin: "0 auto", padding: "28px 18px 8px" }}>
           <Eyebrow dark>IMOVCITY V3 · PROTÓTIPO JOGÁVEL</Eyebrow>
           <h1 style={{ color: "#fff", fontSize: "clamp(30px,5vw,52px)", margin: "8px 0" }}>
             Sua cidade, <span style={{ color: "#2dd4bf" }}>jogável.</span>
@@ -793,7 +793,7 @@ export default function ImovCityPage() {
           <p style={{ color: "#8fb8d4", margin: "0 0 10px" }}>{city.tagline} Seu bairro não tá no jogo? Adicione ele no formulário aqui do lado 📌</p>
         </section>
 
-        <section style={{ maxWidth: 1180, margin: "0 auto", padding: "0 18px 12px" }}>
+        <section style={{ maxWidth: 1320, margin: "0 auto", padding: "0 18px 12px" }}>
           <div style={{ ...card, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }} role="toolbar" aria-label="Ferramentas da cidade">
             <b style={{ marginRight: 2 }}>🛠️ Ferramentas:</b>
             {([["inspecionar", "👆 Inspecionar"], ["residencial", "🏠 Residencial"], ["comercial", "🏢 Comercial"], ["verde", "🌳 Verde"]] as [Tool, string][]).map(([t, label]) => (
@@ -824,15 +824,15 @@ export default function ImovCityPage() {
           </div>
         </section>
 
-        <section style={{ maxWidth: 1180, margin: "0 auto", padding: "0 18px", display: "grid", gridTemplateColumns: "minmax(0,1fr) 340px", gap: 16 }} className="imovcity-grid">
-          <div style={{ position: "relative", borderRadius: 18, overflow: "hidden", border: "1px solid rgba(45,212,191,.4)" }}>
+        <section style={{ maxWidth: 1320, margin: "0 auto", padding: "0 18px", display: "grid", gridTemplateColumns: "minmax(0,1fr) 340px", gap: 16, alignItems: "start" }} className="imovcity-grid">
+          <div className="imovcity-stage" style={{ position: "sticky", top: 92, borderRadius: 18, overflow: "hidden", border: "1px solid rgba(45,212,191,.4)" }}>
             <canvas
               ref={canvasRef}
               className="imovcity-canvas"
               tabIndex={0}
               role="application"
               aria-label={`Cidade 3D simulada de ${city.name} ao entardecer. Arraste para girar, roda do mouse ou pinça para zoom, toque num prédio para abrir a ficha. Teclado: setas giram, mais e menos dão zoom, zero restaura a câmera.`}
-              style={{ width: "100%", height: 560, display: "block", touchAction: "none", cursor: "grab" }}
+              style={{ width: "100%", height: "clamp(400px, calc(100dvh - 190px), 600px)", display: "block", touchAction: "none", cursor: "grab" }}
               onPointerDown={(e) => {
                 pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
                 ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
@@ -1195,7 +1195,7 @@ export default function ImovCityPage() {
           </aside>
         </section>
 
-        <section style={{ maxWidth: 1180, margin: "0 auto", padding: "22px 18px 40px", color: "#8fb8d4" }}>
+        <section style={{ maxWidth: 1320, margin: "0 auto", padding: "22px 18px 40px", color: "#8fb8d4" }}>
           <p>
             Protótipo v3: cidade procedural inspirada nos bairros reais, não é réplica fiel das ruas.
             Zoneamento, população, empregos, felicidade, impostos, calor, oferta, preços, aluguéis, vacância e valorização são <b>dados de exemplo simulados</b> para ensinar
@@ -1210,12 +1210,12 @@ export default function ImovCityPage() {
         .imovcity-canvas:focus-visible{ outline: 3px solid #2dd4bf; outline-offset: -3px; }
         @media (max-width: 900px){
           .imovcity-grid{ grid-template-columns: 1fr !important; }
-          .imovcity-ficha{ order: -1; }
-          .imovcity-canvas{ height: 460px !important; }
+          .imovcity-ficha{ order: -1; } .imovcity-stage{ position: static !important; }
+          .imovcity-canvas{ height: clamp(340px, 58dvh, 460px) !important; }
           .imovcity-hint{ bottom: 68px !important; right: 12px; }
         }
         @media (max-width: 640px){
-          .imovcity-canvas{ height: 420px !important; }
+          .imovcity-canvas{ height: clamp(300px, 52dvh, 420px) !important; }
         }
       `}</style>
     </main>
