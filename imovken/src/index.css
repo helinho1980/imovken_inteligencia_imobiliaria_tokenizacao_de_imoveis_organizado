@@ -1090,3 +1090,19 @@ footer { padding: 64px clamp(20px, 3.5vw, 48px) 28px; }
 @keyframes imov-pulse { 0% { transform: scale(.45); opacity: .65; } 70% { transform: scale(1.25); opacity: 0; } 100% { transform: scale(1.25); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .imov-pin .ring { animation: none; opacity: .35; } }
 
+
+
+/* ---------- layout responsivo (correção) ---------- */
+html, body { overflow-x: clip; }
+img, canvas, svg, video { max-width: 100%; }
+.app-page { min-height: 100dvh; }
+.territory-app { align-items: start; }
+.territory-canvas { position: sticky; top: 92px; min-height: 0; height: clamp(460px, calc(100dvh - 190px), 680px); }
+@media (max-width: 1100px) { .territory-canvas { position: static; height: clamp(360px, 58dvh, 520px); } }
+.demo-banner, .form-error, .sources-card, .real-banner { margin-left: clamp(16px, 3.5vw, 48px); margin-right: clamp(16px, 3.5vw, 48px); }
+.profile-body, .tool-grid, .tool-docs, .app-title { padding-left: clamp(16px, 3.5vw, 48px); padding-right: clamp(16px, 3.5vw, 48px); }
+.dashboard-frame { height: auto; }
+.intelligence-workspace .dashboard-frame { height: auto; }
+.asset-content { min-height: 0; }
+@media (min-width: 1181px) and (max-width: 1420px) { .nav { gap: 14px; } .nav button, .nav-instagram { font-size: 12.5px; padding: 0 2px; } .header-inner { gap: 14px; } }
+.asset-list-panel, .workspace-card { overflow-x: auto; }
