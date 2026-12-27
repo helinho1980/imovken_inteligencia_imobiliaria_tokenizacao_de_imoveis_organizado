@@ -138,6 +138,7 @@ export default function TerritoryPage() {
   const [query, setQuery] = useState("")
   const [searchMsg, setSearchMsg] = useState("")
   const [selected, setSelected] = useState<Zone | null>(null)
+  const [signals, setSignals] = useState(true)
 
   const weights = SCENARIOS[scenario].weights
   const activeDefs = CRITERIA.filter((c) => active[c.key])
@@ -151,7 +152,7 @@ export default function TerritoryPage() {
 
   useEffect(() => {
     if (!mapEl.current || mapRef.current) return
-    const map = L.map(mapEl.current, { scrollWheelZoom: true }).setView(START, 13)
+    const map = L.map(mapEl.current, { scrollWheelZoom: true, preferCanvas: true }).setView(START, 13)
     mapRef.current = map
     tileRef.current = L.tileLayer(BASEMAPS.ruas.url, { attribution: BASEMAPS.ruas.attribution, maxZoom: 19 }).addTo(map)
     zoneLayerRef.current = L.layerGroup().addTo(map)
@@ -177,19 +178,25 @@ export default function TerritoryPage() {
     const group = zoneLayerRef.current
     if (!group) return
     group.clearLayers()
+    const ranked = scored.filter((s) => s.score != null).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    const rankOf = new Map(ranked.slice(0, 5).map((s, i) => [s.zone.id, i + 1]))
+    const rectOf = new Map<string, L.Rectangle>()
     for (const { zone, score } of scored) {
-      const rect = L.rectangle(zone.bounds, {
-        color: score == null ? "#5b6b82" : heatColor(score),
-        weight: 1,
-        fillColor: score == null ? "#5b6b82" : heatColor(score),
-        fillOpacity: score == null ? 0.05 : 0.18,
-      })
-      const lines = activeDefs.map((c) => `<div>${c.label}: <b>${displayValue(c.key, zone.values[c.key])}</b></div>`).join("")
-      rect.bindPopup(`<div style="min-width:190px"><b>${zone.name}</b><div>Índice composto: <b>${score == null ? "—" : Math.round(score) + "%"}</b></div>${lines || "<div>Ligue ao menos um critério.</div>"}<div style="margin-top:6px;color:#666">Dados de exemplo/simulação. Sem promessa de retorno.</div></div>`, { autoPan: false })
-      rect.on("click", () => setSelected(zone))
-      rect.addTo(group)
+      const isSel = selected?.id === zone.id
+      const rect = L.rectangle(zone.bounds, { color: isSel ? "#ffffff" : score == null ? "#5b6b82" : heatColor(score), weight: isSel ? 3 : score != null && score >= 72 ? 2 : 1, dashArray: !isSel && score != null && score >= 85 ? "6 4" : undefined, fillColor: score == null ? "#5b6b82" : heatColor(score), fillOpacity: score == null ? 0.05 : score >= 85 ? 0.34 : score >= 72 ? 0.28 : score >= 58 ? 0.22 : 0.16 })
+      const lines = activeDefs.map((c) => { const v = c.key === "oferta" ? 100 - zone.values[c.key] : zone.values[c.key]; return `<div style="margin-top:5px"><div style="display:flex;justify-content:space-between;gap:10px"><span>${c.label}</span><b>${displayValue(c.key, zone.values[c.key])}</b></div><div style="height:6px;border-radius:99px;background:#e5e9f0;overflow:hidden"><i style="display:block;height:100%;width:${v}%;background:${heatColor(v)}"></i></div></div>` }).join("")
+      const rank = rankOf.get(zone.id)
+      rect.bindPopup(`<div style="min-width:210px"><b>${zone.name}</b>${rank ? ` <span style="background:#ff7a1a;color:#fff;border-radius:99px;padding:2px 8px;font-size:11px;font-weight:800">TOP ${rank} · SIMULAÇÃO</span>` : ""}<div style="margin-top:4px">Índice composto: <b>${score == null ? "—" : Math.round(score) + "%"}</b></div>${lines || "<div>Ligue ao menos um critério.</div>"}<div style="margin-top:6px;color:#666">Dados de exemplo/simulação. Sem promessa de retorno.</div></div>`, { autoPan: false })
+      rect.on("click", () => setSelected(zone)); rect.addTo(group); rectOf.set(zone.id, rect)
     }
-  }, [scored])
+    if (!signals) return
+    const zoom = view?.zoom ?? 13
+    const dotCap = zoom >= 14 ? 28 : zoom >= 12 ? 18 : 10
+    for (const { zone, score } of ranked.filter((s) => (s.score ?? 0) >= 72).slice(0, 14)) { const latSpan = Math.abs(zone.bounds[1][0] - zone.bounds[0][0]); L.circle([zone.lat, zone.lng], { radius: latSpan * 111000 * 0.62, weight: 0, interactive: false, fillColor: heatColor(score ?? 0), fillOpacity: 0.16 }).addTo(group) }
+    for (const { zone, score } of ranked.slice(5).filter((s) => (s.score ?? 0) >= 58).slice(0, dotCap)) { const v = Math.round(score ?? 0); const dot = L.marker([zone.lat, zone.lng], { icon: L.divIcon({ className: "imov-dot-icon", iconSize: [0, 0], html: `<span class="imov-dot" style="--pin:${heatColor(v)}">${v}</span>` }), keyboard: false }); dot.on("click", () => { setSelected(zone); rectOf.get(zone.id)?.openPopup() }); dot.addTo(group) }
+    const flame = `<svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 2c1 4-4 5.5-4 10a4.5 4.5 0 0 0 9 0c0-2-1-3.5-2-5-.3 1.2-1 2-2 2.5C13.6 6.5 13 4 12 2z"/></svg>`
+    ranked.slice(0, 5).forEach(({ zone, score }, i) => { const v = Math.round(score ?? 0); const pin = L.marker([zone.lat, zone.lng], { icon: L.divIcon({ className: "imov-pin-icon", iconSize: [46, 58], iconAnchor: [23, 56], html: `<span class="imov-pin${i === 0 ? " top1" : ""}" style="--pin:${heatColor(v)}"><span class="ring"></span><span class="tail"></span><span class="head">${flame}${v}<span class="rank">${i + 1}</span></span></span>` }), zIndexOffset: 1000 - i * 10, keyboard: false, title: `TOP ${i + 1} da área visível (simulação): ${zone.name}, índice ${v}%` }); pin.on("click", () => { setSelected(zone); rectOf.get(zone.id)?.openPopup() }); pin.addTo(group) })
+}, [scored, signals, selected?.id, view?.zoom])
 
   function toggle(key: string) { setActive((a) => ({ ...a, [key]: !a[key] })) }
   const setAllCriteria = (on: boolean) => setActive(Object.fromEntries(CRITERIA.map((c) => [c.key, on])))
@@ -333,6 +340,7 @@ export default function TerritoryPage() {
             <div aria-hidden="true" style={{ height: 14, borderRadius: 999, background: "linear-gradient(90deg,#2962ff 0%,#00b8d9 30%,#00d68f 44%,#ffc400 58%,#ff7a1a 72%,#ff3d2e 85%)", border: "1px solid rgba(255,255,255,.25)" }} />
             <div aria-hidden="true" style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 4 }} className="muted"><span>0 · frio</span><span>30</span><span>44</span><span>58</span><span>72</span><span>85–100 · quente</span></div>
             <p className="muted small" style={{ marginBottom: 0 }}>A cor de cada zona é o índice simulado dos critérios ligados: <b>azul = baixo</b>, <b>verde/amarelo = médio</b>, <b>laranja/vermelho = alto</b>. Não é preço, retorno nem liquidez real. Cinza = nenhum critério ligado.</p>
+            <p className="muted small" style={{ marginBottom: 0 }}><b>Pinos com chama</b> = TOP 5 da área visível (badge = posição) · <b>halo</b> = zona quente (índice ≥ 72) · <b>pontinho com número</b> = índice da zona (≥ 58). Tudo simulação.</p>
           </div>
 
           <div className="side-block">
@@ -381,6 +389,7 @@ export default function TerritoryPage() {
                   style={{ ...chip(basemap === k), padding: "10px 16px", boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>{BASEMAPS[k].label}</button>
               ))}
             </div>
+            <div style={{ position: "absolute", bottom: 28, right: 12, zIndex: 600 }}><button type="button" aria-pressed={signals} onClick={() => setSignals((s) => !s)} style={{ ...chip(signals), padding: "10px 16px", boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>Sinalizadores {signals ? "ligados" : "desligados"}</button></div>
             {!activeDefs.length && (
               <div role="status" style={{ position: "absolute", left: 12, bottom: 28, zIndex: 600, background: "rgba(4,18,31,.92)", border: "1px solid #ff7a1a", borderRadius: 12, padding: "12px 14px", maxWidth: 340 }}>
                 <b>Ligue ao menos um critério</b> para gerar o mapa de calor desta área.
