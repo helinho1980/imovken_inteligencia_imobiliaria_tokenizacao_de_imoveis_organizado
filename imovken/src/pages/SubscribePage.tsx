@@ -15,7 +15,7 @@ export function SubscribePage() {
     setBusy(true);
     setError("");
     try {
-      const r = await api<{ url: string }>(path, { method: "POST", body: {} });
+      const r = await api<{ url: string }>(path, { method: "POST", body: "{}" });
       location.href = r.url;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível abrir o pagamento. Tente de novo.");
