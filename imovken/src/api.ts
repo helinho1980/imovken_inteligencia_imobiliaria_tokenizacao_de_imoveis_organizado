@@ -15,6 +15,8 @@ function friendlyError(status: number, serverMsg?: string) {
   return "Não foi possível concluir agora. Confira os dados e tente de novo."
 }
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
+  if(init?.body&&typeof init.body==="object")init={...init,body:JSON.stringify(init.body)}
+  
   let lastError: Error | null = null
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -121,3 +123,4 @@ export function useSubscription() {
   const [loading, setLoading] = useState(true);
   useEffect(() => { api<Subscription>("/api/subscription/status").then(setData).catch(() => setData({ pro: false, plan: "free", priceCents: 999 })).finally(() => setLoading(false)); }, []);
   return { data, loading }; }
+if (init?.body && typeof init.body === "object") init = { ...init, body: 
