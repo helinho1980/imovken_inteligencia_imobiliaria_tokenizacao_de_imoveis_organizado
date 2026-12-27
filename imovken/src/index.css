@@ -1077,3 +1077,16 @@ footer { padding: 64px clamp(20px, 3.5vw, 48px) 28px; }
   .flow-node .pulse, .flow-connector i { animation: none; }
   .btn:hover, .solution-card:hover, .fragment-card:hover, .token-row:hover { transform: none; }
 }
+
+.imov-pin-icon, .imov-dot-icon { background: transparent; border: 0; }
+.imov-pin { position: relative; width: 46px; height: 58px; pointer-events: none; }
+.imov-pin .ring { position: absolute; left: 50%; bottom: 2px; width: 34px; height: 34px; margin-left: -17px; border-radius: 50%; border: 2px solid var(--pin, #ff7a1a); opacity: .55; animation: imov-pulse 2.2s ease-out infinite; }
+.imov-pin .head { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 3px; padding: 5px 8px 5px 6px; border-radius: 999px 999px 999px 4px; background: linear-gradient(135deg, var(--pin, #ff7a1a), #ff3d2e); color: #fff; font: 800 13px/1 system-ui, sans-serif; border: 2px solid rgba(255,255,255,.92); box-shadow: 0 6px 18px rgba(0,0,0,.5), 0 0 0 4px rgba(255,122,26,.22); white-space: nowrap; }
+.imov-pin .head svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.imov-pin .rank { position: absolute; right: -2px; top: -7px; width: 19px; height: 19px; display: grid; place-items: center; border-radius: 50%; background: #04121f; color: #00e5c7; border: 2px solid #00e5c7; font: 900 11px/1 system-ui, sans-serif; }
+.imov-pin .tail { position: absolute; left: 50%; top: 27px; transform: translateX(-50%); width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 12px solid var(--pin, #ff7a1a); filter: drop-shadow(0 3px 3px rgba(0,0,0,.45)); }
+.imov-pin.top1 .head { font-size: 15px; padding: 7px 10px 7px 8px; }
+.imov-dot { display: grid; place-items: center; min-width: 32px; height: 21px; padding: 0 6px; border-radius: 999px; transform: translate(-50%, -50%); background: rgba(4,18,31,.88); color: #fff; border: 2px solid var(--pin, #ffc400); font: 800 11px/1 system-ui, sans-serif; box-shadow: 0 4px 12px rgba(0,0,0,.45); }
+@keyframes imov-pulse { 0% { transform: scale(.45); opacity: .65; } 70% { transform: scale(1.25); opacity: 0; } 100% { transform: scale(1.25); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .imov-pin .ring { animation: none; opacity: .35; } }
+
