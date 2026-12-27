@@ -123,4 +123,4 @@ export function useSubscription() {
   const [loading, setLoading] = useState(true);
   useEffect(() => { api<Subscription>("/api/subscription/status").then(setData).catch(() => setData({ pro: false, plan: "free", priceCents: 999 })).finally(() => setLoading(false)); }, []);
   return { data, loading }; }
-if (init?.body && typeof init.body === "object") init = { ...init, body: 
+ 
