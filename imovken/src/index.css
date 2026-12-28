@@ -1106,3 +1106,11 @@ img, canvas, svg, video { max-width: 100%; }
 .asset-content { min-height: 0; }
 @media (min-width: 1181px) and (max-width: 1420px) { .nav { gap: 14px; } .nav button, .nav-instagram { font-size: 12.5px; padding: 0 2px; } .header-inner { gap: 14px; } }
 .asset-list-panel, .workspace-card { overflow-x: auto; }
+/* ---------- melhoria diária 28/12: respiro do cabeçalho de /territorio ---------- */
+.page-head { max-width: 1440px; margin: 0 auto; padding: 4px clamp(16px, 3.5vw, 48px) 24px; display: flex; align-items: end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.page-head .eyebrow { margin: 0 0 10px; }
+.page-head h2 { margin: 0 0 8px; }
+.page-head .muted { margin: 0; max-width: 640px; }
+.head-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.head-actions .btn { white-space: nowrap; }
+@media (max-width: 700px) { .page-head { align-items: stretch; } .head-actions .btn { flex: 1 1 auto; } }
