@@ -3,6 +3,7 @@ import { ValuationTool, ComparablesTool, DocumentsTool } from "./pages/Intellige
 import { AppShell, Button, Eyebrow, Footer, Header, Icon, Logo, navigate, type IconName } from "./ui"
 import TerritoryPage from "./pages/TerritoryPage"
 import ImovCityPage from "./pages/ImovCityPage"
+import ImovCity3DPage from "./pages/ImovCity3DPage"
 import AuthPage from "./pages/AuthPage"
 import ForgotPasswordPage from "./pages/ForgotPasswordPage"
 import ProfilePage, { PROFILES } from "./pages/ProfilePage"
@@ -645,6 +646,9 @@ function Landing() {
           <Button variant="secondary" icon="arrow" onClick={() => navigate("/imovcity")}>
             🎮 Jogar o ImovCity (Bauru, região e São Paulo)
           </Button>
+          <Button variant="secondary" icon="arrow" onClick={() => navigate("/imovcity3d")}>
+            🌃 Voar no ImovCity 3D (Bauru real, dia e noite)
+          </Button>
         </div>
       </section>
 
@@ -1244,6 +1248,7 @@ function AppRoutes() {
   if (path === "/assets") return <AssetsPage />
   if (path === "/territorio") return <TerritoryPage />
   if (path === "/imovcity") return <ImovCityPage />
+  if (path === "/imovcity3d") return <ImovCity3DPage />
   if (path === "/tokenizacao") return <TokenizationPage />
   if (path === "/token") return <TokenPage />
   if (path === "/imoveis") return <ListingsPage />
