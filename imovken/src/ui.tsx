@@ -183,6 +183,7 @@ const NAV_ITEMS: Array<{ label: string; path: string }> = [
   { label: "Preços", path: "/assinatura" },
   { label: "Mercado", path: "/territorio" },
   { label: "🎮 ImovCity", path: "/imovcity" },
+  { label: "🌃 ImovCity 3D", path: "/imovcity3d" },
 ]
 
 export function Header({ app = false }: { app?: boolean }) {
